@@ -76,11 +76,21 @@ Then, in a session inside your workspace:
 > one-time deep backfill that reads your docs/code to pre-fill topics; it summarises what's there, it
 > doesn't invent context, so depth varies by how well a repo is documented.
 
-## Latest (2.5)
+## Latest (2.6)
 
-Brains from a cloned repo are not auto-loaded until you trust them (`brain-trust`, 2.4.2); `brain-check`
-lints hard rules that grant instead of restrict and flags verified topics whose code changed (`anchors:`);
-SKILL.md is 564 → 200 lines (detail in `references/`); CI on Ubuntu and macOS. Full list:
+- **Start a session in any repo under the brain.** The brain used to load only when a session started in
+  the folder that holds `.project-brain/`. Now it is found like git finds a repository — the nearest one
+  above — so `~/work/billing-api` gets the brain from `~/work`.
+- **The agent knows which project you are in.** The first lines name the active project and where its work
+  stopped. A folder named like the project matches on its own; for any other name, add
+  `{dir: billing-api}` to the project's header in `index.md`.
+- **The whole index actually stays in context.** Claude Code moves hook output longer than 10,000
+  characters to a file and keeps only a preview, so the hook now stays under that size.
+- **Fewer tokens at session start.** The `CLAUDE.md` pointer now says to read `index.compact`, not the full
+  `index.md`. Set up before 2.6? Replace the lines between the `project-brain` markers in your `CLAUDE.md`
+  with [`templates/CLAUDE-snippet.md`](skills/project-brain/templates/CLAUDE-snippet.md).
+
+2.5 brought hard-rule linting, drift detection for verified topics (`anchors:`) and CI. Full list:
 [CHANGELOG](CHANGELOG.md).
 
 ## What it actually saves
