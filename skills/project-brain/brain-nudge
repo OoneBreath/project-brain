@@ -15,13 +15,23 @@
 # silently and does nothing.
 set -u
 
-# Workspace: prefer Claude's project dir, fall back to cwd.
+# Where the work happens: Claude's project dir, falling back to cwd.
 ws="${CLAUDE_PROJECT_DIR:-$PWD}"
-brain="$ws/.project-brain"
+ws="$(cd "$ws" 2>/dev/null && pwd -P)" || exit 0
+
+# The brain is the nearest .project-brain/ at or above it (like git, and like brain-inject), so a
+# session in a repo below a multi-project workspace is nudged about the workspace's brain.
+dir="$ws"
+brain=""
+while :; do
+  if [ -f "$dir/.project-brain/index.md" ]; then brain="$dir/.project-brain"; break; fi
+  [ "$dir" = "/" ] && break
+  dir="$(dirname "$dir")"
+done
 index="$brain/index.md"
 
-# No brain here -> nothing to nudge about.
-[ -f "$index" ] || exit 0
+# No brain here or above -> nothing to nudge about.
+[ -n "$brain" ] || exit 0
 
 # Did real work happen that the brain doesn't reflect yet?
 # "Doesn't reflect" = the change is NEWER than index.md. A merely-dirty git tree is

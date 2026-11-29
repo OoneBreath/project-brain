@@ -29,12 +29,15 @@ the file. Keep the compact under that size (short hard rules, tiers) to have all
 `index.compact` right after `index.md` is saved — so the compact index (what `brain-inject` loads,
 and what an agent re-reads mid-session) never sits stale for the rest of a session waiting on
 someone to remember `brain-compact`. It's a silent no-op for every edit that isn't a brain's
-`index.md`, and it never blocks the tool call.
+`index.md`, and it never blocks the tool call. It goes by the edited file's path, so it works the same
+from a session started in a repo below the brain; it also rewrites the project indexes that changed.
 
 **`brain-nudge`** (`Stop`) reminds you to keep the brain current. It fires at the **end of a turn**
 (not at session end) and is **throttled**, so when a turn changed files but `index.md` wasn't
 updated, it surfaces the note *once after the work* — *"you did work — want to save any of it?"* — not
-on every turn. It **never writes to the brain and never blocks** — auto-saving everything would turn
+on every turn. It finds the nearest brain at or above the session's folder (like `brain-inject`), so work in
+a repo below a multi-project workspace is noticed too; it looks for changes in the session's folder.
+It **never writes to the brain and never blocks** — auto-saving everything would turn
 the map into a swamp. It only nudges; the human still decides what is worth keeping.
 
 - Installed as a **plugin**, all three hooks are wired up automatically (`hooks/hooks.json`).
