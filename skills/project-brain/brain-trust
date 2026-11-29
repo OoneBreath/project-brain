@@ -59,8 +59,8 @@ def summary(workspace):
     print("Size:  %d files, %.1f KB" % (len(files), total / 1024.0))
     compact = os.path.join(brain, "index.compact")
     if os.path.isfile(compact):
-        print("Auto-loaded at session start: index.compact, %.1f KB (capped at %d KB)"
-              % (os.path.getsize(compact) / 1024.0, _trust.CAP_BYTES // 1024))
+        print("Auto-loaded at session start: index.compact, %.1f KB (cut at %d characters with the preamble)"
+              % (os.path.getsize(compact) / 1024.0, _trust.INJECT_BUDGET))
     rules, hidden = [], 0
     for path in files:
         text = read(path)

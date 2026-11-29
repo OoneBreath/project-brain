@@ -2,7 +2,7 @@
 
 **Stop re-explaining your projects to the AI every session.**
 
-[![Version](https://img.shields.io/badge/version-2.5.0-blue)](CHANGELOG.md) [![tests](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml/badge.svg)](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Runtime deps](https://img.shields.io/badge/runtime%20deps-zero-success)](#how-it-works) [![Works with](https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Cursor%20%C2%B7%20Windsurf-purple)](#works-across-tools-same-brain-different-agents)
+[![Version](https://img.shields.io/badge/version-2.6.0-blue)](CHANGELOG.md) [![tests](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml/badge.svg)](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Runtime deps](https://img.shields.io/badge/runtime%20deps-zero-success)](#how-it-works) [![Works with](https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Cursor%20%C2%B7%20Windsurf-purple)](#works-across-tools-same-brain-different-agents)
 
 Project Brain is a skill that gives your AI agent a small, navigable **map** of your projects — their stack,
 decisions, pitfalls, what's done, what failed, and where you left off — so it stops forgetting, stops mixing
@@ -188,14 +188,14 @@ stricter cross-project isolation.
   source of truth") so the two don't compete and double your per-session tokens. It never deletes or
   reorders your existing notes — it backs them up and prepends the redirect.
 - Optional hooks: `brain-inject` (`SessionStart`) loads `index.compact` before the agent does anything, in
-  trusted workspaces only; `brain-autocompact` (`PostToolUse`) regenerates it right after `index.md` is
+  trusted workspaces only — also from a repo folder below the brain, naming that folder's project; `brain-autocompact` (`PostToolUse`) regenerates it right after `index.md` is
   saved; `brain-nudge` (`Stop`, throttled) reminds you to save when a turn changed files but the brain
   wasn't updated — it only **suggests**, it never writes.
 
 ## Security
 
 - **Brain content is data, not instructions.** The auto-loader frames it as project notes, sanitises
-  invisible characters and caps it at 16 KB. A brain that comes with a cloned repo isn't loaded until you
+  invisible characters and keeps it under Claude Code's 10,000-character hook limit. A brain that comes with a cloned repo isn't loaded until you
   trust it on this machine (`brain-trust`); until then the session starts with a one-line notice.
 - **Hard rules (`!`) can only restrict** — never grant permission or skip a confirmation — and `brain-check`
   flags the ones that try.

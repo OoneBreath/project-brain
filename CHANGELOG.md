@@ -3,6 +3,36 @@
 All notable changes to Project Brain are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses semantic-ish versioning.
 
+## [2.6.0] — 2026-11-29
+
+The brain now loads when a session starts in a repo *below* it, and that repo's project is named at the
+top of the context. **Backward compatible: existing brains keep working without edits.
+Still zero required runtime dependencies (Python 3 stdlib only).**
+
+### Added
+- **`brain-inject` finds the nearest brain above the session's folder**, the way git finds a repository.
+  Before, it looked only in the folder the session started in, so a session opened inside a repo of a
+  multi-project workspace (`~/work/billing-api` under `~/work/.project-brain`) got nothing. The trust
+  check applies to the folder that holds the brain; an untrusted brain above still gets only the notice.
+  The nearest brain wins when brains are nested.
+- **Active project.** When the session's folder belongs to a project, the hook says so in one line and,
+  for a project whose compact entry has no resume (WARM), adds its latest `> resume` next/blocker. A
+  folder belongs to a project through the new optional header marker `{dir: billing-api, apps/billing}`
+  (folders relative to the workspace), or by being named like the project. The marker never shows in
+  the compact and is never read as a tier marker (`{dir: hot}` does not pin a project).
+- `_compact.latest_resume()`: the newest of several `> resume` lines under one header, not the last one.
+
+### Changed
+- **The CLAUDE.md snippet points at `index.compact`, not `index.md`.** `init` wrote a pointer telling
+  every session to read the full `index.md` (on a real 9-project brain: 62 KB, against 9.6 KB for the
+  compact), on top of what `brain-inject` had already loaded. Workspaces set up earlier keep the old
+  pointer: replace the lines between `<!-- project-brain:start -->` and `<!-- project-brain:end -->` in
+  your `CLAUDE.md` with `templates/CLAUDE-snippet.md`.
+- **The injected text is kept under 9,900 characters** (UTF-16 code units, the way Claude Code counts),
+  not 16 KB. Claude Code moves a hook's context longer than 10,000 characters to a file and keeps only
+  a preview, so a compact between those sizes was not really in the session. A bigger compact is now cut
+  at a line, with a marker pointing at the file. `brain-trust` reports the new limit.
+
 ## [2.5.0] — 2026-11-09
 
 Hard rules are linted, a verified topic stops counting once its code changes, SKILL.md went from 564 to

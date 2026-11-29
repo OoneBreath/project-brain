@@ -31,6 +31,12 @@ under a header. They surface in the compact for every active project — see *Ha
 **Optional tier markers** on a project header (see *Tiers* in `compact-and-tiers.md`): `## billing  (Go) {hot}` pins it
 HOT; `## legacy-api  (PHP) {archived}` makes it COLD. No marker = automatic tiering by recency.
 
+**Optional folder marker** on a project header: `## queen  (FastAPI) {dir: sentinel-queen, sentinel-queen-feat}` —
+the folders (relative to the workspace, comma-separated, in their own braces) this project lives in.
+When a session starts inside one of them, `brain-inject` names the project as the active one and adds
+its latest resume line (see `hooks.md`). Without it, a folder named like the project (case-insensitive)
+matches. It never shows in the compact and is never read as a tier marker.
+
 **Status legend** (carry the OUTCOME, not just "done"):
 - `✓ verified` — done and confirmed working
 - `✓ done` — done, not independently confirmed
