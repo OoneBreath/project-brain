@@ -158,12 +158,12 @@ if printf '%s' "$ctx" | grep -qF "$(cd "$multi" && pwd -P)/.project-brain/index.
   ok "walk-up: absolute path of the brain"; else bad "walk-up: brain path missing"; fi
 if printf '%s' "$ctx" | grep -q '^Active project: acme (this session started in acme/src/deep/, matched by the folder'; then
   ok "active: matched by folder name"; else bad "active: acme not named"; fi
-if printf '%s' "$ctx" | grep -q '^Where its work stopped'; then bad "active: HOT resume repeated"; else ok "active: HOT resume not repeated"; fi
+if [ "$(printf '%s\n' "$ctx" | grep -c 'acme-next-step')" = "1" ]; then ok "active: HOT resume shown once"; else bad "active: HOT resume missing or repeated"; fi
 
 ctx="$(inject "$multi/billing-api" | context)"
 if printf '%s' "$ctx" | grep -q '^Active project: billing (this session started in billing-api/, matched by its {dir: …} marker'; then
   ok "active: matched by {dir: …}"; else bad "active: billing not matched by dir"; fi
-if printf '%s' "$ctx" | grep -q '^Where its work stopped: ~ 2026-01-05 next: billing-NEW-step · blocker: vendor$'; then
+if printf '%s\n' "$ctx" | grep -A2 '^P billing  Python$' | grep -q '^  ~ 2026-01-05 next: billing-NEW-step · blocker: vendor$'; then
   ok "active: newest resume of a WARM project"; else bad "active: wrong or missing resume"; fi
 if printf '%s' "$ctx" | grep -q 'billing-OLD-step'; then bad "active: older resume shown"; else ok "active: older resume not shown"; fi
 

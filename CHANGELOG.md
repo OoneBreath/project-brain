@@ -3,6 +3,35 @@
 All notable changes to Project Brain are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses semantic-ish versioning.
 
+## [2.7.0] — 2026-11-29
+
+**Index in index:** a brain can grow without the session start growing with it. **Backward compatible:
+existing brains keep working without edits; a brain whose map fits renders exactly as before. Still zero
+required runtime dependencies (Python 3 stdlib only).**
+
+### Added
+- **Project indexes.** `brain-compact`, the `brain-autocompact` hook and `brain-check --fix` write
+  `projects/<name>/_index.compact` for every project: its header, hard rules, latest `> resume` line and
+  every topic, nothing collapsed. Generated (never hand-edit), no date in it, rewritten only when its
+  content changes, removed when its project leaves `index.md`; a file that isn't a generated project
+  index is never touched. Only plain folder names get one (`[A-Za-z0-9][A-Za-z0-9._-]*`), and it is never
+  written through a symlink that points out of the brain.
+- **A size budget for `index.compact`** (9,300 UTF-16 units, so the map plus the loader's preamble fits
+  Claude Code's 10,000-character hook limit). Over it, the map renders less detail, one level at a time:
+  WARM projects collapse to one line, then HOT projects (keeping their resume), then a collapsed
+  project's hard rules become `· !N` on its line. Brain-wide rules show at every level; a project's rules
+  are hidden only when its project index holds them. The legend explains the collapsed line, and
+  SKILL.md tells the agent to read a collapsed project's index before acting on it.
+- **The active project in full.** `brain-inject` renders the map for a session started in a project
+  folder with that project complete (rules, resume, topics) and the other projects collapsing first,
+  instead of appending a separate resume line.
+- `brain-check` warns when a project index is missing or out of date.
+- `tests/test-two-level-index.sh`.
+
+### Changed
+- `brain-export` keeps the full map (it has its own `--max-tokens` budget).
+- A project's resume line in the compact is its newest `> resume` line, not the last one in the section.
+
 ## [2.6.0] — 2026-11-29
 
 The brain now loads when a session starts in a repo *below* it, and that repo's project is named at the

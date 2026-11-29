@@ -42,9 +42,7 @@ def main():
     brain = os.path.dirname(file_path)
     try:
         from datetime import date
-        compact = _compact.render_compact(_compact.read_text(file_path), date.today().isoformat())
-        with open(os.path.join(brain, "index.compact"), "w", encoding="utf-8") as fh:
-            fh.write(compact)
+        _compact.write_indexes(brain, date.today().isoformat())
     except Exception:
         pass  # never let a rendering hiccup surface as a hook failure
     return 0

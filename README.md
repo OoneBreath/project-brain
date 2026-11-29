@@ -2,7 +2,7 @@
 
 **Stop re-explaining your projects to the AI every session.**
 
-[![Version](https://img.shields.io/badge/version-2.6.0-blue)](CHANGELOG.md) [![tests](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml/badge.svg)](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Runtime deps](https://img.shields.io/badge/runtime%20deps-zero-success)](#how-it-works) [![Works with](https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Cursor%20%C2%B7%20Windsurf-purple)](#works-across-tools-same-brain-different-agents)
+[![Version](https://img.shields.io/badge/version-2.7.0-blue)](CHANGELOG.md) [![tests](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml/badge.svg)](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Runtime deps](https://img.shields.io/badge/runtime%20deps-zero-success)](#how-it-works) [![Works with](https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Cursor%20%C2%B7%20Windsurf-purple)](#works-across-tools-same-brain-different-agents)
 
 Project Brain is a skill that gives your AI agent a small, navigable **map** of your projects — their stack,
 decisions, pitfalls, what's done, what failed, and where you left off — so it stops forgetting, stops mixing
@@ -76,22 +76,21 @@ Then, in a session inside your workspace:
 > one-time deep backfill that reads your docs/code to pre-fill topics; it summarises what's there, it
 > doesn't invent context, so depth varies by how well a repo is documented.
 
-## Latest (2.6)
+## Latest (2.7) — the brain grows, session start doesn't
 
-- **Start a session in any repo under the brain.** The brain used to load only when a session started in
-  the folder that holds `.project-brain/`. Now it is found like git finds a repository — the nearest one
-  above — so `~/work/billing-api` gets the brain from `~/work`.
-- **The agent knows which project you are in.** The first lines name the active project and where its work
-  stopped. A folder named like the project matches on its own; for any other name, add
-  `{dir: billing-api}` to the project's header in `index.md`.
-- **The whole index actually stays in context.** Claude Code moves hook output longer than 10,000
-  characters to a file and keeps only a preview, so the hook now stays under that size.
-- **Fewer tokens at session start.** The `CLAUDE.md` pointer now says to read `index.compact`, not the full
-  `index.md`. Set up before 2.6? Replace the lines between the `project-brain` markers in your `CLAUDE.md`
-  with [`templates/CLAUDE-snippet.md`](skills/project-brain/templates/CLAUDE-snippet.md).
+- **Index in index.** Every project gets a generated `projects/<name>/_index.compact` with its hard
+  rules, where its work stopped and *every* topic. The map loaded at session start (`index.compact`)
+  keeps a size budget: when the brain outgrows it, projects collapse to one line each — `P billing
+  Python · 42 topics, last 2026-11-20 · !2` — instead of the end of the map being cut off. The agent
+  reads a project's own index before it works on that project; `!2` says two hard rules are only there.
+  Brain-wide rules are always on the map, and a project's rules are hidden only when its index holds
+  them. A brain that fits loads exactly as before.
+- **Your project in full.** Start a session in a project folder and that project is shown complete —
+  rules, resume, topics — while the others collapse first.
+- From 2.6: the brain loads from any repo folder below it (`{dir: …}` on a project header maps folders
+  with other names), and the loaded text stays under Claude Code's 10,000-character hook limit.
 
-2.5 brought hard-rule linting, drift detection for verified topics (`anchors:`) and CI. Full list:
-[CHANGELOG](CHANGELOG.md).
+Full list: [CHANGELOG](CHANGELOG.md).
 
 ## What it actually saves
 
@@ -185,8 +184,9 @@ stricter cross-project isolation.
 
 ## How it works
 
-- `brain-compact` regenerates `index.compact` from `index.md` (one-way, deterministic, zero tokens); the
-  agent falls back to `index.md` if the compact is missing or stale, so nothing ever breaks.
+- `brain-compact` regenerates `index.compact` and each project's `_index.compact` from `index.md` (one-way,
+  deterministic, zero tokens); the agent falls back to `index.md` if the compact is missing or stale, so
+  nothing ever breaks.
 - `brain-check` validates it (see above); `brain-find QUERY [path] [--body]` searches by tag or keyword —
   `tags:` frontmatter, filename, and project/topic/person fields; `--body` extends to full file text.
 - `brain-export` bundles the brain into one pasteable file for another assistant — infra redacted by
