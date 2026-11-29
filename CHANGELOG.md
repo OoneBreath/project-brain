@@ -3,6 +3,14 @@
 All notable changes to Project Brain are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses semantic-ish versioning.
 
+## [2.7.1] — 2026-11-29
+
+### Fixed
+- **`brain-nudge` now finds the nearest brain above the session's folder**, like `brain-inject` (2.6).
+  A session started in a repo below a multi-project workspace was never reminded to save; now it is,
+  and the repo's own changes are what counts. `brain-autocompact` already worked there (it goes by the
+  edited file's path); both are now covered by `tests/test-hooks-below-brain.sh`.
+
 ## [2.7.0] — 2026-11-29
 
 **Index in index:** a brain can grow without the session start growing with it. **Backward compatible:
