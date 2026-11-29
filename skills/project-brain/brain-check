@@ -440,15 +440,17 @@ def fix_drift(brain):
 
 
 def fix_compact(brain):
-    """Regenerate index.compact if it's missing or out of date with index.md. Returns bool changed."""
+    """Regenerate index.compact and the project indexes if any is missing or out of date with
+    index.md. Returns bool changed."""
     index = os.path.join(brain, "index.md")
     compact_path = os.path.join(brain, "index.compact")
-    expected = _compact.render_compact(read_text(index), date.today().isoformat())
-    if os.path.isfile(compact_path):
+    text = read_text(index)
+    expected = _compact.render_compact(text, date.today().isoformat())
+    to_write, to_remove = _compact.stale_project_indexes(brain, text)
+    if os.path.isfile(compact_path) and not to_write and not to_remove:
         if _compact.data_lines(read_text(compact_path)) == _compact.data_lines(expected):
             return False
-    with open(compact_path, "w", encoding="utf-8") as fh:
-        fh.write(expected)
+    _compact.write_indexes(brain, date.today().isoformat())
     return True
 
 
@@ -607,7 +609,7 @@ def main():
             if drift_cleared:
                 print(f"  ✓ cleared the drift marker from {drift_cleared} re-verified topic line(s)")
             if compact_changed:
-                print("  ✓ regenerated index.compact")
+                print("  ✓ regenerated index.compact and the project indexes")
             for proj, n in rotated:
                 print(f"  ✓ rotated {n} old line(s) from projects/{proj}/_session.md → _session.cold.md")
             print()
@@ -876,6 +878,13 @@ def main():
         elif _compact.data_lines(read_text(compact_path)) != _compact.data_lines(expected):
             warnings.append(
                 "index.compact is out of date with index.md — run `brain-compact` to regenerate"
+            )
+        to_write, to_remove = _compact.stale_project_indexes(brain, read_text(index))
+        if to_write or to_remove:
+            names = sorted({os.path.basename(os.path.dirname(p)) for p in list(to_write) + to_remove})
+            warnings.append(
+                "project index (projects/<name>/_index.compact) missing or out of date for: %s — "
+                "run `brain-compact` (a collapsed project's hard rules are read from it)" % ", ".join(names)
             )
     except Exception as exc:  # never let the advisory check fail the validator
         warnings.append(f"compact consistency check skipped ({exc})")

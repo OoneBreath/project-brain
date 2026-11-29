@@ -33,8 +33,8 @@ HOT; `## legacy-api  (PHP) {archived}` makes it COLD. No marker = automatic tier
 
 **Optional folder marker** on a project header: `## queen  (FastAPI) {dir: sentinel-queen, sentinel-queen-feat}` —
 the folders (relative to the workspace, comma-separated, in their own braces) this project lives in.
-When a session starts inside one of them, `brain-inject` names the project as the active one and adds
-its latest resume line (see `hooks.md`). Without it, a folder named like the project (case-insensitive)
+When a session starts inside one of them, `brain-inject` names the project as the active one and shows
+it in full with its latest resume line (see `hooks.md`). Without it, a folder named like the project (case-insensitive)
 matches. It never shows in the compact and is never read as a tier marker.
 
 **Status legend** (carry the OUTCOME, not just "done"):

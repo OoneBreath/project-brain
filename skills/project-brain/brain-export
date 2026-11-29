@@ -152,7 +152,7 @@ def main():
 
     # The header is our own boilerplate — never redact it (it legitimately names claude.ai etc.).
     # Only brain CONTENT (the map + project detail) gets redacted.
-    out = ["## Map\n", "```", _compact.render_compact(index_text).rstrip("\n"), "```", ""]
+    out = ["## Map\n", "```", _compact.render_compact(index_text, budget=None).rstrip("\n"), "```", ""]
     budget = max_tokens * CHARS_PER_TOKEN if max_tokens else None
     running = len(header) + sum(len(s) + 1 for s in out)
 

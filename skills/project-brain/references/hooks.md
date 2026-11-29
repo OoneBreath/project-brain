@@ -15,8 +15,8 @@ greeting. The brain is found like git finds a repository: the nearest `.project-
 the session's folder, so a session started inside a repo of a multi-project workspace gets the
 workspace's brain (with its absolute path). If that folder belongs to a project — a `{dir: …}` marker
 on its header in `index.md`, or a project named like the folder — the hook names the **active
-project** and adds its latest `> resume` line when the compact doesn't already show it (WARM
-projects). No brain here or above → silent no-op. It loads a brain only in a **trusted** workspace
+project** and renders the map with it in full, latest `> resume` line included; when the brain is big,
+the other projects collapse first (see *Index in index* in `compact-and-tiers.md`). No brain here or above → silent no-op. It loads a brain only in a **trusted** workspace
 (`~/.project-brain/trusted.json`, outside every repo): `init` trusts the brain it creates, and
 `brain-trust [workspace]` trusts one you created earlier or reviewed (`--revoke`, `--list`). An
 untrusted brain gets a one-line notice instead of its content. The loaded text starts with a fixed

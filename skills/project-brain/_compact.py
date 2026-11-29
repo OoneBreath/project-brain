@@ -12,6 +12,7 @@ No third-party dependencies — Python 3 stdlib only.
 """
 import os
 import re
+import tempfile
 
 VALID_STATUS = ["verified", "done", "in-progress", "failed", "superseded"]
 
@@ -33,7 +34,8 @@ HEADER_LINES = [
     "#   status: ✓v=verified ✓d=done ⚠=in-progress ✗=failed ⨯=superseded",
     "#   pointer = projects/<name>/<topic>.md  (inline only when it differs)",
     "#   tiers:  P+ = HOT (active, full)  ·  P = WARM  ·  COLD (archived) omitted — read on demand",
-    "#   when active projects > 15, WARM collapses to: P <name> <stack> · N topics, last <date>",
+    "#   collapsed (past 15 projects, or to fit the size budget): P <name> <stack> · N topics, last <date> [· !N]",
+    "#     its topics, resume and the N hard rules not shown: projects/<name>/_index.compact — read it before acting",
     "#   a project's finished topics collapse past 15: '+K more, oldest <date>' (⚠ always kept)",
     "#   ! <rule> = HARD RULE, never violate (brain-wide on top, or under a project) · ~ = session resume",
     "#   ✓v? / ✓d? = code under the topic's anchors changed after it was verified: re-verify before trusting",
@@ -42,6 +44,15 @@ HEADER_LINES = [
 
 # Anchor drift marker inside an index.md status bracket: "[✓ verified 2026-05-12 · v2 · drift 2026-06-01]".
 DRIFT_RE = re.compile(r"\bdrift\s+(\d{4}-\d{2}-\d{2})")
+
+# index.compact must fit at session start: brain-inject keeps its whole text under
+# _trust.INJECT_BUDGET (9,900 UTF-16 units, below Claude Code's 10,000-character hook limit) and adds a
+# short preamble, so the map itself gets this much. Over it, the map renders less detail (levels below)
+# instead of being cut; the detail of a collapsed project is in its own generated project index.
+COMPACT_BUDGET = 9300
+PROJECT_INDEX = "_index.compact"   # projects/<name>/_index.compact — generated, one per project
+PROJECT_INDEX_HEAD = "# Project Brain — project index"
+_SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 HOT_MAX = 3            # at most this many projects are HOT (always full in compact)
 PROJECT_THRESHOLD = 15  # above this many ACTIVE projects, WARM collapses to keep compact small
@@ -358,14 +369,46 @@ def _tier_topics(topics):
     return shown, f"  +{len(collapsed)} more{tail}"
 
 
-def render_compact(text, gen_date=None):
-    """Render index.md text into the compact representation (deterministic, tier-aware)."""
-    projects = parse_index(text)
-    assign_tiers(projects)
-    active = [p for p in projects if p["tier"] != "COLD"]
-    collapse_warm = len(active) > PROJECT_THRESHOLD
+def utf16_len(text):
+    """Length in UTF-16 code units, the unit Claude Code counts (an emoji counts as two)."""
+    return len(text.encode("utf-16-le")) // 2
 
-    people = parse_people(text)
+
+def has_project_index(name):
+    """True if a project of this name gets a projects/<name>/_index.compact (a plain folder name)."""
+    return bool(_SAFE_NAME.match(name)) and ".." not in name
+
+
+def _topic_line(project, t):
+    parts = [t["slug"]]
+    for key in ("status", "date", "ver"):
+        if t[key]:
+            drifted = key == "status" and t.get("drift") and t[key] in ("✓v", "✓d")
+            parts.append(t[key] + ("?" if drifted else ""))
+    default = f"projects/{project['name']}/{t['slug']}.md"
+    if t["pointer"] and t["pointer"] != default:
+        parts.append(t["pointer"])
+    return "  " + " ".join(parts)
+
+
+def _head(p, marker):
+    head = marker + " " + p["name"]
+    if p["stack"]:
+        head += "  " + "·".join(p["stack"])
+    return head
+
+
+# Detail levels, tried in order until the map fits its budget (the expanded project is always full):
+#   0  HOT and WARM in full (WARM collapses past PROJECT_THRESHOLD active projects) — the usual map
+#   1  WARM collapsed to one line, hard rules still inline
+#   2  HOT collapsed too, keeping its resume line
+#   3  every project one line; its hard rules become "· !N" and live in its project index
+LEVELS = 4
+
+
+def _render(projects, people, text, gen_date, level, expand):
+    active = [p for p in projects if p["tier"] != "COLD"]
+    collapse_warm = len(active) > PROJECT_THRESHOLD or level >= 1
 
     out = list(HEADER_LINES)
     meta = "@src index.md"
@@ -377,29 +420,37 @@ def render_compact(text, gen_date=None):
         meta += f"  @updated {max(updated_dates)}"
     out.append(meta)
     out.append("")
-    # brain-wide hard rules first — they bind every project, so they lead the compact
+    # brain-wide hard rules first — they bind every project, so they lead the compact at every level
     for rule in _brain_never(text):
         out.append(f"! never: {rule}")
     for p in projects:
-        if p["tier"] == "COLD":
+        expanded = expand is not None and p["name"] == expand
+        if p["tier"] == "COLD" and not expanded:
             continue  # archived: read on demand, never weigh on the eager budget
-        head = ("P+ " if p["tier"] == "HOT" else "P ") + p["name"]
-        if p["stack"]:
-            head += "  " + "·".join(p["stack"])
-        if p["tier"] == "WARM" and collapse_warm:
+        head = _head(p, "P+" if p["tier"] == "HOT" else "P")
+        full = expanded or (p["tier"] == "HOT" and level <= 1) or (p["tier"] == "WARM" and not collapse_warm)
+        if not full:
             n = len(p["topics"])
             tail = f"  · {n} topic{'' if n == 1 else 's'}"
             if p["recency"]:
                 tail += f", last {p['recency']}"
+            hide_rules = level >= 3 and p["never"] and has_project_index(p["name"])
+            if hide_rules:  # only when a project index holds them: a hard rule is never just dropped
+                tail += f" · !{len(p['never'])}"
             out.append(head + tail)
-            for rule in p["never"]:  # hard rules surface even when the project is collapsed
-                out.append(f"  ! never: {rule}")
+            if not hide_rules:
+                for rule in p["never"]:  # hard rules surface even when the project is collapsed
+                    out.append(f"  ! never: {rule}")
+            if p["tier"] == "HOT" and level == 2:
+                rs = _compact_resume(latest_resume(p))
+                if rs:
+                    out.append("  " + rs)
             continue
         out.append(head)
         for rule in p["never"]:
             out.append(f"  ! never: {rule}")
-        if p["tier"] == "HOT":  # surface "where we left off" only for the always-loaded HOT projects
-            rs = _compact_resume(p["resume"])
+        if p["tier"] == "HOT" or expanded:  # "where we left off": HOT projects and the session's own one
+            rs = _compact_resume(latest_resume(p))
             if rs:
                 out.append("  " + rs)
         if not p["topics"]:
@@ -407,15 +458,7 @@ def render_compact(text, gen_date=None):
             continue
         shown, collapse_line = _tier_topics(p["topics"])
         for t in shown:
-            parts = [t["slug"]]
-            for key in ("status", "date", "ver"):
-                if t[key]:
-                    drifted = key == "status" and t.get("drift") and t[key] in ("✓v", "✓d")
-                    parts.append(t[key] + ("?" if drifted else ""))
-            default = f"projects/{p['name']}/{t['slug']}.md"
-            if t["pointer"] and t["pointer"] != default:
-                parts.append(t["pointer"])
-            out.append("  " + " ".join(parts))
+            out.append(_topic_line(p, t))
         if collapse_line:
             out.append(collapse_line)
 
@@ -432,6 +475,142 @@ def render_compact(text, gen_date=None):
                 parts.append(person["pointer"])
             out.append("@ " + " ".join(parts))
     return "\n".join(out) + "\n"
+
+
+def render_compact(text, gen_date=None, budget=COMPACT_BUDGET, expand=None):
+    """Render index.md text into the compact representation (deterministic, tier-aware).
+
+    Tries the detail levels in order and returns the first rendering that fits `budget` (UTF-16 code
+    units; None = always level 0, the full map). `expand` names a project that is always shown in
+    full with its resume line, whatever the level — the active project of a session.
+    """
+    projects = parse_index(text)
+    assign_tiers(projects)
+    people = parse_people(text)
+    out = ""
+    for level in range(LEVELS):
+        out = _render(projects, people, text, gen_date, level, expand)
+        if budget is None or utf16_len(out) <= budget:
+            break
+    return out  # may still be over budget (many brain-wide rules): the loader cuts it with a marker
+
+
+def render_project_index(project):
+    """One project's full index: header, hard rules, latest resume, EVERY topic (no collapsing).
+
+    Deterministic (no date in it), so regenerating it changes nothing unless index.md changed.
+    """
+    name = project["name"]
+    out = [
+        f"{PROJECT_INDEX_HEAD} · {name} · generated from index.md · DO NOT EDIT",
+        "# same format as index.compact, every topic listed; pointer = projects/<name>/<topic>.md"
+        " (inline only when it differs) · ~ = latest session resume (history: _session.md)",
+        "@src index.md",
+        "",
+        _head(project, "P"),
+    ]
+    for rule in project["never"]:
+        out.append(f"  ! never: {rule}")
+    latest = latest_resume(project)
+    if latest:
+        out.append("  ~ " + latest)
+    if not project["topics"]:
+        out.append("  -")
+    for t in project["topics"]:
+        out.append(_topic_line(project, t))
+    return "\n".join(out) + "\n"
+
+
+def project_indexes(text):
+    """{relative path: content} of every project index index.md calls for."""
+    out = {}
+    for p in parse_index(text):
+        if has_project_index(p["name"]):
+            out[os.path.join("projects", p["name"], PROJECT_INDEX)] = render_project_index(p)
+    return out
+
+
+def _is_generated(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return fh.readline().startswith(PROJECT_INDEX_HEAD)
+    except OSError:
+        return False
+
+
+def stale_project_indexes(brain, text):
+    """(to_write {path: content}, to_remove [path]) that would bring the project indexes in line."""
+    wanted = project_indexes(text)
+    to_write = {}
+    for rel, content in wanted.items():
+        path = os.path.join(brain, rel)
+        try:
+            current = read_text(path)
+        except OSError:
+            current = None
+        if current != content:
+            to_write[path] = content
+    to_remove = []
+    pdir = os.path.join(brain, "projects")
+    if os.path.isdir(pdir):
+        for name in sorted(os.listdir(pdir)):
+            path = os.path.join(pdir, name, PROJECT_INDEX)
+            rel = os.path.join("projects", name, PROJECT_INDEX)
+            if rel not in wanted and os.path.isfile(path) and _is_generated(path):
+                to_remove.append(path)  # a project that left index.md (never a file a person wrote)
+    return to_write, to_remove
+
+
+def write_indexes(brain, gen_date=None):
+    """Write index.compact and bring every project index in line with index.md.
+
+    Returns (compact_text, written, removed): project index files only count when they changed.
+    """
+    text = read_text(os.path.join(brain, "index.md"))
+    compact = render_compact(text, gen_date)
+    with open(os.path.join(brain, "index.compact"), "w", encoding="utf-8") as fh:
+        fh.write(compact)
+    to_write, to_remove = stale_project_indexes(brain, text)
+    written = 0
+    for path, content in to_write.items():
+        if _write_inside(brain, path, content):
+            written += 1
+    removed = 0
+    for path in to_remove:
+        if not os.path.islink(path) and _in_projects(brain, os.path.dirname(path)):
+            os.unlink(path)
+            removed += 1
+    return compact, written, removed
+
+
+def _in_projects(brain, folder):
+    """True if `folder` really is under <brain>/projects/ (a symlinked project folder, or a symlinked
+    projects/ itself, is not)."""
+    root = os.path.join(os.path.realpath(brain), "projects")
+    return os.path.realpath(folder).startswith(root + os.sep)
+
+
+def _write_inside(brain, path, content):
+    """Write a generated file without following a symlink out of the brain. Returns bool written."""
+    folder = os.path.dirname(path)
+    if not _in_projects(brain, folder):
+        return False  # a project folder that points elsewhere: never write through it
+    os.makedirs(folder, exist_ok=True)
+    if os.path.islink(folder) or not _in_projects(brain, folder):
+        return False
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".index-", suffix=".tmp")  # O_EXCL: never a link
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)  # replaces a symlink at `path` itself, never the file it points to
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return True
 
 
 def data_lines(compact_text):

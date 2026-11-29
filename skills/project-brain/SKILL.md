@@ -1,6 +1,6 @@
 ---
 name: project-brain
-version: 2.6.0
+version: 2.7.0
 author: Slawomir Luzny <info@fixflex.co.uk> (https://fixflex.co.uk)
 description: >-
   Persistent, navigable project memory for Claude Code that survives across
@@ -27,9 +27,11 @@ A `.project-brain/` directory at the workspace (or repo) root:
 ```
 .project-brain/
   index.md                  # THE MAP. Small. Read this FIRST. Projects -> topics -> status + pointer
+  index.compact             # generated from index.md: the map loaded at session start
   projects/
     <project>/
       <topic>.md            # Detail: problem, solution, status, version, tags
+      _index.compact        # generated: this project's rules, resume and EVERY topic
   people/
     <slug>.md               # Agreements with humans (client/partner/vendor): who, context, status
 ```
@@ -46,7 +48,10 @@ for a skill install; `[workspace]` is the folder holding `.project-brain/` (that
 If the brain exists, **read its index first** — it is small by design and tells you what each
 project is, its stack, and what has already been done. Prefer `.project-brain/index.compact`
 (a token-cheap, generated view); if it is missing or older than `index.md`, read `index.md`
-instead — they carry the same information, so the fallback never loses anything. Drill into a
+instead — they carry the same information, so the fallback never loses anything. A project shown
+on one line (`· N topics, last <date>`, maybe `· !N`) was collapsed to keep the map small: its topics,
+resume and hard rules are in `projects/<name>/_index.compact` — read that **before** you recall or
+change anything in that project (`!N` = N hard rules you can only see there). Drill into a
 topic file only when you actually need that detail. When this skill is invoked, choose the mode
 that matches the request:
 

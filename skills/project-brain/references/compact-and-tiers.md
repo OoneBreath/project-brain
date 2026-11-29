@@ -26,7 +26,8 @@ a real multi-project brain). It is what you read at session start; the markdown 
 #   status: ✓v=verified ✓d=done ⚠=in-progress ✗=failed ⨯=superseded
 #   pointer = projects/<name>/<topic>.md  (inline only when it differs)
 #   tiers:  P+ = HOT (active, full)  ·  P = WARM  ·  COLD (archived) omitted — read on demand
-#   when active projects > 15, WARM collapses to: P <name> <stack> · N topics, last <date>
+#   collapsed (past 15 projects, or to fit the size budget): P <name> <stack> · N topics, last <date> [· !N]
+#     its topics, resume and the N hard rules not shown: projects/<name>/_index.compact — read it before acting
 #   ! <rule> = HARD RULE, never violate (brain-wide on top, or under a project) · ~ = session resume
 #   ✓v? / ✓d? = code under the topic's anchors changed after it was verified: re-verify before trusting
 @src index.md  @gen 2026-06-13  @updated 2026-05-20
@@ -71,6 +72,33 @@ finished ones (`✓v` `✓d` `✗` `⨯`) start collapsing: the most-recently-da
 to that cap, and the rest fold into one line — `+K more, oldest <date>` — instead of dumping every
 topic unconditionally. Same rule as above: this only shapes the compact, `index.md` still holds
 every topic in full, and it's deterministic (a given `index.md` always collapses the same way).
+
+## Index in index — project indexes and the size budget (2.7)
+
+Tiers bound the compact by **counts** (3 HOT, 15 projects, 15 topics). A big brain can still outgrow
+what a session can load at start: Claude Code keeps at most 10,000 characters of a hook's context, and
+`brain-inject` cuts what doesn't fit. So the compact also has a **size budget** (`COMPACT_BUDGET`,
+9,300 UTF-16 units), and every project has its own generated index one level down:
+
+- **`projects/<name>/_index.compact`** — one per project, written by `brain-compact` (and the
+  `brain-autocompact` hook, and `brain-check --fix`): the project's header, its hard rules, its latest
+  `> resume` line and **every** topic, nothing collapsed. Generated, never hand-edited, no date in it —
+  rewritten only when its content changes, removed when its project leaves `index.md` (a file that
+  isn't a generated project index is never touched). Only plain folder names get one
+  (`[A-Za-z0-9][A-Za-z0-9._-]*`).
+- **Detail levels.** `brain-compact` renders the usual map and, while it is over budget, the next
+  level: (1) WARM projects collapse to one line, (2) HOT projects too (keeping their `~` resume),
+  (3) a collapsed project's hard rules become `· !N` on its line. Brain-wide rules are shown at every
+  level, and a project's rules are hidden only when its project index holds them — a project without
+  one keeps them inline. A brain that fits renders exactly as before.
+- **Reading a collapsed project.** Its line says how many topics it has and when it was last touched;
+  read `projects/<name>/_index.compact` for the topics, the resume and — when the line ends in `· !N` —
+  the N hard rules. Read it **before** proposing or doing anything in that project.
+- **The session's own project.** When a session starts in a project folder, `brain-inject` renders the
+  map with that project in full, its resume included, and collapses the others first (see `hooks.md`).
+
+`brain-check` warns when a project index is missing or out of date; `brain-export` keeps the full map
+(it has its own `--max-tokens` budget).
 
 ## Delta-load — only reload what changed
 

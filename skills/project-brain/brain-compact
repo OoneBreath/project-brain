@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""brain-compact — (re)generate index.compact from index.md.
+"""brain-compact — (re)generate index.compact and the project indexes from index.md.
 
 index.md is the single source of truth; this writes a token-cheap index.compact that
 an agent reads at session start instead of the full markdown map. Generation is
@@ -9,6 +9,11 @@ after every save. The flow is strictly one-way: md -> compact, never the reverse
 If index.compact is missing or stale, nothing breaks: agents fall back to reading
 index.md. This script just keeps the fast path in sync.
 
+It also writes projects/<name>/_index.compact for every project (2.7): the project's hard rules,
+latest resume and EVERY topic. index.compact stays under a size budget by collapsing projects to one
+line when the brain grows; the detail of a collapsed project is in its project index. A project index
+is rewritten only when its content changed, and one whose project left index.md is removed.
+
 No third-party dependencies — Python 3 stdlib only.
 
 Usage:
@@ -17,6 +22,7 @@ Usage:
       --stdout  print the compact index instead of writing index.compact
 """
 import os
+import re
 import sys
 from datetime import date
 
@@ -38,18 +44,18 @@ def main():
         print(f"✗ Missing index.md in {brain}", file=sys.stderr)
         return 1
 
-    compact = _compact.render_compact(_compact.read_text(index), date.today().isoformat())
-
     if to_stdout:
-        sys.stdout.write(compact)
+        sys.stdout.write(_compact.render_compact(_compact.read_text(index), date.today().isoformat()))
         return 0
 
+    compact, written, removed = _compact.write_indexes(brain, date.today().isoformat())
     out_path = os.path.join(brain, "index.compact")
-    with open(out_path, "w", encoding="utf-8") as fh:
-        fh.write(compact)
-
     n_proj = sum(1 for ln in compact.splitlines() if ln.startswith(("P ", "P+ ")))
-    print(f"✓ wrote {out_path} ({os.path.getsize(out_path)} B, {n_proj} project(s))")
+    collapsed = sum(1 for ln in compact.splitlines() if re.match(r"^P\+? .*  · \d+ topics?\b", ln))
+    note = f", {collapsed} collapsed to fit" if collapsed else ""
+    print(f"✓ wrote {out_path} ({os.path.getsize(out_path)} B, {n_proj} project(s){note})")
+    if written or removed:
+        print(f"✓ project indexes: {written} written, {removed} removed")
     return 0
 
 
