@@ -107,9 +107,15 @@ def parse_index(text):
         m = re.match(r"^##\s+(.*)$", line)
         if m:
             head = m.group(1).strip()
-            # optional trailing tier markers, e.g. "## billing (Go) {hot}" or "{archived}"
+            # optional trailing tier markers, e.g. "## billing (Go) {hot}" or "{archived}", and the
+            # folders the project lives in, relative to the workspace: "{dir: billing-api, apps/billing}"
             markers = set()
+            dirs = []
             for grp in re.findall(r"\{([^}]*)\}", head):
+                mdir = re.match(r"^\s*dir\s*:(.*)$", grp, re.I)
+                if mdir:  # folder names keep their case and are never read as tier markers
+                    dirs.extend(d.strip() for d in mdir.group(1).split(",") if d.strip())
+                    continue
                 markers.update(t.lower() for t in re.split(r"[,\s]+", grp.strip()) if t)
             head = re.sub(r"\s*\{[^}]*\}", "", head).strip()
             mp = re.match(r"^(.*?)\s*\((.*)\)\s*$", head)
@@ -123,7 +129,9 @@ def parse_index(text):
                 "stack": stack,
                 "topics": [],
                 "resume": None,
+                "resumes": [],
                 "never": [],
+                "dirs": dirs,
                 "hot": "hot" in markers,
                 "archived": "archived" in markers or name.startswith("_"),
             }
@@ -134,6 +142,7 @@ def parse_index(text):
         ls = line.strip()
         if ls.startswith("> resume"):  # one-line session summary: done/next/blocker + date
             cur["resume"] = ls[len("> resume"):].strip()
+            cur["resumes"].append(cur["resume"])
             continue
         if re.match(r"^!\s*never\b", ls, re.I):  # hard rule scoped to this project
             cur["never"].append(_never_text(ls))
@@ -231,6 +240,19 @@ def _resume_date(raw):
         return ""
     m = re.search(r"\b\d{4}-\d{2}-\d{2}\b", raw)
     return m.group(0) if m else ""
+
+
+def latest_resume(project):
+    """The newest `> resume` line of a parsed project (by its date, the first one on a tie), or None.
+
+    A project carries one resume line and older ones move to _session.md, but a brain that kept
+    several under one header must not present the oldest as where the work stopped.
+    """
+    best = None
+    for raw in project.get("resumes") or ([project["resume"]] if project.get("resume") else []):
+        if best is None or _resume_date(raw) > _resume_date(best):
+            best = raw
+    return best
 
 
 def _recency(project):

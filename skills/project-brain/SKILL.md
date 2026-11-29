@@ -1,6 +1,6 @@
 ---
 name: project-brain
-version: 2.5.0
+version: 2.6.0
 author: Slawomir Luzny <info@fixflex.co.uk> (https://fixflex.co.uk)
 description: >-
   Persistent, navigable project memory for Claude Code that survives across
@@ -36,6 +36,8 @@ A `.project-brain/` directory at the workspace (or repo) root:
 
 One brain can catalog **many projects** (a server hosting several repos) or just **one**
 (a single repo). Multi-project is the default shape — each project is a section in `index.md`.
+A session started inside one of those repos uses the nearest brain above it; `{dir: …}` on a
+project header names the folders that belong to it (`references/format.md`).
 The scripts (`brain-check`, `brain-compact`, …) live in this skill's directory — `~/.claude/skills/project-brain/`
 for a skill install; `[workspace]` is the folder holding `.project-brain/` (that path itself also works).
 

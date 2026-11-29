@@ -123,7 +123,10 @@ def revoke(workspace):
 
 # --- sanitising text that came from a brain --------------------------------------------------
 
-CAP_BYTES = 16 * 1024
+# Claude Code moves a hook's additionalContext longer than 10,000 characters (UTF-16 code units,
+# JavaScript's string length) to a file and keeps only a preview in the session. brain-inject keeps
+# its whole text under this budget (a small margin below that limit), so the index stays in context.
+INJECT_BUDGET = 9900
 
 # Characters that render as nothing (or reorder text) and so can hide content from a human
 # reviewer while the model still reads it: zero-width, bidi controls, soft hyphen, word
@@ -224,12 +227,30 @@ def grant_hits(line):
     return hits
 
 
-def cap(text, limit=CAP_BYTES, note="read .project-brain/index.md for the rest"):
-    """Cut text to at most `limit` UTF-8 bytes at a line boundary, with a visible marker."""
-    data = text.encode("utf-8")
-    if len(data) <= limit:
+def utf16_len(text):
+    """Length in UTF-16 code units, the unit Claude Code counts (an emoji counts as two)."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def cap(text, limit=INJECT_BUDGET, note="read .project-brain/index.compact for the rest"):
+    """Cut text to at most `limit` UTF-16 code units, at a line boundary, with a visible marker."""
+    if utf16_len(text) <= limit:
         return text
-    cut = data[:limit].decode("utf-8", errors="ignore")
-    if "\n" in cut:
-        cut = cut[: cut.rindex("\n")]
-    return cut + "\n[… truncated at %d KB — %s]" % (limit // 1024, note)
+    marker = "\n[… truncated to fit the session-start budget — %s]" % note
+    room = max(limit - utf16_len(marker), 0)
+    kept, used = [], 0
+    for line in text.splitlines(True):
+        size = utf16_len(line)
+        if used + size > room:
+            if not kept:  # one line longer than the whole budget: keep what fits of it
+                part, n = [], 0
+                for ch in line:
+                    n += 2 if ord(ch) > 0xFFFF else 1
+                    if n > room:
+                        break
+                    part.append(ch)
+                kept.append("".join(part))
+            break
+        kept.append(line)
+        used += size
+    return "".join(kept).rstrip("\n") + marker

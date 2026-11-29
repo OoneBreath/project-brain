@@ -32,6 +32,7 @@ MD
 inject() { CLAUDE_PROJECT_DIR="$1" "$SKILL/brain-inject"; }
 context() { python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])'; }
 valid_json() { python3 -c 'import json,sys; json.load(sys.stdin)' 2>/dev/null; }
+u16() { python3 -c 'import sys; print(len(sys.stdin.read().encode("utf-16-le")) // 2)'; }
 
 # 1. no brain -> no output, exit 0
 mkdir -p "$TMP/empty"
@@ -77,12 +78,16 @@ if printf '%s' "$ctx" | python3 -c 'import sys; t=sys.stdin.read(); sys.exit(0 i
 if printf '%s' "$ctx" | grep -q '🧠' && printf '%s' "$ctx" | grep -qF '"quotes" and \backslashes\'; then
   ok "emoji, quotes and backslashes kept"; else bad "emoji/quotes/backslashes mangled"; fi
 
-# 5. oversized compact -> capped with the marker
+# 5. oversized compact -> cut under Claude Code's 10,000-character hook limit, with the marker
 python3 -c 'import sys; open(sys.argv[1],"w").write("".join("line %05d %s\n" % (i, "x"*60) for i in range(2000)))' "$ws/.project-brain/index.compact"
 ctx="$(inject "$ws" | context)"
-bytes="$(printf '%s' "$ctx" | wc -c)"
-if printf '%s' "$ctx" | grep -q 'truncated at 16 KB'; then ok "oversized: truncation marker"; else bad "oversized: no marker"; fi
-if [ "$bytes" -lt 17500 ]; then ok "oversized: capped ($bytes bytes)"; else bad "oversized: not capped ($bytes bytes)"; fi
+if printf '%s' "$ctx" | grep -q 'truncated to fit the session-start budget'; then ok "oversized: truncation marker"; else bad "oversized: no marker"; fi
+units="$(printf '%s' "$ctx" | u16)"
+if [ "$units" -le 9900 ]; then ok "oversized: capped ($units UTF-16 units)"; else bad "oversized: not capped ($units UTF-16 units)"; fi
+# emoji count twice in Claude Code's length (UTF-16), so an emoji-heavy compact must still fit
+python3 -c 'import sys; open(sys.argv[1],"w",encoding="utf-8").write("".join("line %05d %s\n" % (i, "🧠"*30) for i in range(2000)))' "$ws/.project-brain/index.compact"
+units="$(inject "$ws" | context | u16)"
+if [ "$units" -le 9900 ]; then ok "oversized emoji: capped ($units UTF-16 units)"; else bad "oversized emoji: not capped ($units UTF-16 units)"; fi
 
 # 6. --revoke -> back to the notice
 "$SKILL/brain-trust" "$ws" --revoke >/dev/null
@@ -107,5 +112,74 @@ if "$SKILL/brain-trust" "$ws4" --created-here >/dev/null 2>&1; then bad "created
 
 # 8. without a terminal and without --yes, brain-trust refuses (an agent can't trust silently)
 if "$SKILL/brain-trust" "$ws4" </dev/null >/dev/null 2>&1; then bad "trusted without --yes and without a terminal"; else ok "no terminal, no --yes: refused"; fi
+
+# 9. a session started BELOW the brain (a repo inside a multi-project workspace) loads the nearest
+#    brain above it, names the active project and adds its newest resume line when compact lacks it
+multi="$TMP/multi"
+mkdir -p "$multi/.project-brain/projects" "$multi/acme/src/deep" "$multi/billing-api" "$multi/misc" \
+         "$multi/inner/.project-brain"
+cat > "$multi/.project-brain/index.md" <<'MD'
+# Project Brain — index
+
+## acme  (Go)
+> resume 2026-03-01 · done: cache · next: acme-next-step · blocker: none
+- cache → notes  [✓ verified 2026-03-01 · v1] → projects/acme/cache.md
+
+## billing  (Python) {dir: billing-api, Billing-Legacy}
+> resume 2026-01-02 · done: old · next: billing-OLD-step
+> resume 2026-01-05 · done: newer · next: billing-NEW-step · blocker: vendor
+- invoices → notes  [⚠ in-progress 2026-01-05] → projects/billing/invoices.md
+
+## web  (TS) {dir: hot}
+- ui → notes  [✓ done 2025-01-01] → projects/web/ui.md
+
+## docs  (Markdown)
+- site → notes  [✓ done 2026-03-05] → projects/docs/site.md
+
+## api  (Rust)
+- auth → notes  [✓ done 2026-03-04] → projects/api/auth.md
+MD
+python3 "$SKILL/brain-compact" "$multi" >/dev/null
+printf '# inner brain\n' > "$multi/inner/.project-brain/index.compact"
+
+compact="$(cat "$multi/.project-brain/index.compact")"
+if printf '%s\n' "$compact" | grep -q '^P billing  Python$'; then ok "compact: {dir: …} kept out of the stack line"; else bad "compact: billing header wrong"; fi
+if printf '%s\n' "$compact" | grep -q '^P web  TS$'; then ok "compact: {dir: hot} is a folder, not a HOT pin"; else bad "compact: {dir: hot} pinned web"; fi
+
+out="$(inject "$multi/acme/src/deep")"
+if [ -n "$out" ] && printf '%s' "$out" | grep -q "isn't trusted"; then ok "walk-up: untrusted brain above -> notice"; else bad "walk-up: no notice for untrusted brain above"; fi
+if printf '%s' "$out" | context | grep -q "acme-next-step"; then bad "walk-up: untrusted content leaked"; else ok "walk-up: untrusted content not injected"; fi
+if printf '%s' "$out" | context | grep -qF "$(cd "$multi" && pwd -P)"; then ok "walk-up: notice names the brain's workspace"; else bad "walk-up: notice names another folder"; fi
+
+"$SKILL/brain-trust" "$multi" --yes >/dev/null
+ctx="$(inject "$multi/acme/src/deep" | context)"
+if printf '%s' "$ctx" | grep -q '^P+ acme'; then ok "walk-up: trusted brain above is loaded"; else bad "walk-up: brain above not loaded"; fi
+if printf '%s' "$ctx" | grep -qF "$(cd "$multi" && pwd -P)/.project-brain/index.compact, auto-loaded"; then
+  ok "walk-up: absolute path of the brain"; else bad "walk-up: brain path missing"; fi
+if printf '%s' "$ctx" | grep -q '^Active project: acme (this session started in acme/src/deep/, matched by the folder'; then
+  ok "active: matched by folder name"; else bad "active: acme not named"; fi
+if printf '%s' "$ctx" | grep -q '^Where its work stopped'; then bad "active: HOT resume repeated"; else ok "active: HOT resume not repeated"; fi
+
+ctx="$(inject "$multi/billing-api" | context)"
+if printf '%s' "$ctx" | grep -q '^Active project: billing (this session started in billing-api/, matched by its {dir: …} marker'; then
+  ok "active: matched by {dir: …}"; else bad "active: billing not matched by dir"; fi
+if printf '%s' "$ctx" | grep -q '^Where its work stopped: ~ 2026-01-05 next: billing-NEW-step · blocker: vendor$'; then
+  ok "active: newest resume of a WARM project"; else bad "active: wrong or missing resume"; fi
+if printf '%s' "$ctx" | grep -q 'billing-OLD-step'; then bad "active: older resume shown"; else ok "active: older resume not shown"; fi
+
+ctx="$(inject "$multi/misc" | context)"
+if printf '%s' "$ctx" | grep -q '^Active project'; then bad "active: named for an unmatched folder"; else ok "active: none for an unmatched folder"; fi
+if printf '%s' "$ctx" | grep -q '^P+ acme'; then ok "unmatched folder: brain still loaded"; else bad "unmatched folder: brain not loaded"; fi
+
+ctx="$(inject "$multi" | context)"
+if printf '%s' "$ctx" | grep -q '^Active project'; then bad "root: active project named at the workspace root"; else ok "root: no active project"; fi
+if printf '%s' "$ctx" | grep -q '^(.project-brain/index.compact, auto-loaded)$'; then ok "root: short relative label"; else bad "root: label changed"; fi
+
+out="$(inject "$multi/inner")"
+if printf '%s' "$out" | context | grep -q "isn't trusted"; then ok "nested: the nearest brain wins"; else bad "nested: the outer brain was used"; fi
+
+mkdir -p "$TMP/nobrain/a/b"
+out="$(inject "$TMP/nobrain/a/b")"
+if [ -z "$out" ]; then ok "walk-up: no brain anywhere above -> silent"; else bad "walk-up: output without a brain"; fi
 
 exit "$fail"
