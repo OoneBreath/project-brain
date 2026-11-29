@@ -3,6 +3,12 @@
 All notable changes to Project Brain are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses semantic-ish versioning.
 
+## [2.7.2] — 2026-11-29
+
+### Docs
+- README: **How it loads** — diagrams of the three index levels, what happens at session start, the three
+  hooks during a session, and how the map collapses as a brain grows. No code changes.
+
 ## [2.7.1] — 2026-11-29
 
 ### Fixed

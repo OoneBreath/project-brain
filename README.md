@@ -2,7 +2,7 @@
 
 **Stop re-explaining your projects to the AI every session.**
 
-[![Version](https://img.shields.io/badge/version-2.7.1-blue)](CHANGELOG.md) [![tests](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml/badge.svg)](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Runtime deps](https://img.shields.io/badge/runtime%20deps-zero-success)](#how-it-works) [![Works with](https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Cursor%20%C2%B7%20Windsurf-purple)](#works-across-tools-same-brain-different-agents)
+[![Version](https://img.shields.io/badge/version-2.7.2-blue)](CHANGELOG.md) [![tests](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml/badge.svg)](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Runtime deps](https://img.shields.io/badge/runtime%20deps-zero-success)](#how-it-works) [![Works with](https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Cursor%20%C2%B7%20Windsurf-purple)](#works-across-tools-same-brain-different-agents)
 
 Project Brain is a skill that gives your AI agent a small, navigable **map** of your projects — their stack,
 decisions, pitfalls, what's done, what failed, and where you left off — so it stops forgetting, stops mixing
@@ -91,6 +91,50 @@ Then, in a session inside your workspace:
   with other names), and the loaded text stays under Claude Code's 10,000-character hook limit.
 
 Full list: [CHANGELOG](CHANGELOG.md).
+
+## How it loads
+
+**Three levels.** You and the agent write `index.md` and the topic files; the two indexes are generated
+from `index.md` after every save.
+
+```mermaid
+flowchart TD
+  I["index.md<br/>source of truth"] -->|brain-compact generates| L1["Level 1 · index.compact<br/>the map, loaded at session start<br/>at most 9,300 characters"]
+  I -->|generates| L2["Level 2 · projects/NAME/_index.compact<br/>one project: rules, resume, every topic"]
+  L1 -->|a project line leads to| L2
+  L2 -->|a topic line leads to| L3["Level 3 · projects/NAME/TOPIC.md<br/>detail, read on demand"]
+```
+
+**Session start.** A session opened in `~/work/billing-api` gets the brain from `~/work`, with the
+billing project in full.
+
+```mermaid
+flowchart LR
+  S["Session folder<br/>~/work/billing-api"] -->|looks upward| B["Nearest brain<br/>~/work/.project-brain"]
+  B -->|not trusted| N["One-line notice<br/>no brain content"]
+  B -->|trusted| P{"Folder belongs<br/>to a project?"}
+  P -->|yes| M1["Map with billing in full<br/>matched by name or {dir: billing-api}"]
+  P -->|no| M2["The stored map<br/>index.compact"]
+  M1 --> C["Agent's context<br/>at most 9,900 characters"]
+  M2 --> C
+```
+
+**During the session**, from the workspace or any project folder below it:
+
+```mermaid
+flowchart LR
+  A["Session start<br/>brain-inject loads the map"] --> W["Agent saves index.md<br/>brain-autocompact regenerates<br/>the map and project indexes"] --> E["End of each turn<br/>brain-nudge reminds you to save once<br/>it never writes"]
+```
+
+**When the brain grows**, the map renders less detail, one level at a time, until it fits. The project
+you work in always stays complete:
+
+```
+level 0   P+ billing  Go·Postgres            full: rules, resume, topics (a brain that fits)
+level 1   P web · 12 topics, last 2026-10-23  less active projects on one line, rules still inline
+level 2   P+ billing · 42 topics, last …      active projects too; their resume line stays
+level 3   P web · 12 topics, last … · !2      rules counted; their full text is in the project index
+```
 
 ## What it actually saves
 
