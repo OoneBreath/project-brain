@@ -30,6 +30,9 @@ Checks:
     repo — the file has commits (or uncommitted edits) after the topic's last_done. --fix writes
     "· drift <date>" into that topic's index.md status bracket (the compact shows ✓v?) and
     removes it once the topic is re-verified. Read-only git, no network.
+  - decision reviews (warning): a line in _decisions.md / decisions.md with "· check YYYY-MM-DD"
+    whose date has passed and that has no outcome ("→ <date> held|missed|mixed: …") is due;
+    a malformed check date, an unknown outcome word, or a check with no `expect:` is flagged.
 
 Backward compatible: the new provenance/staleness/cross-project/conflict signals are WARNINGS,
 never errors, and only fire on fields a brain actually uses — older brains keep passing untouched.
@@ -191,6 +194,7 @@ REPORT_SECTIONS = [
     ("hard-rules",    "Hard rules that grant instead of restrict"),
     ("anchors",       "Anchors (code changed since the topic was verified)"),
     ("conflict",      "Conflicts (contradictory facts)"),
+    ("decisions",     "Decisions due for review (expected vs what happened)"),
     ("staleness",     "Staleness (re-confirm before trusting)"),
     ("cross-project", "Cross-project (possible mix-ups)"),
     ("provenance",    "Provenance"),
@@ -207,6 +211,8 @@ def categorize(msg):
         return "hard-rules"
     if "anchor-drift" in m:
         return "anchors"
+    if "decision" in m:  # decision-due, check/outcome format (2.8) — before "conflict"/"stale"
+        return "decisions"
     if "conflict" in m:  # "conflicting <group> …" and "conflict check skipped …"
         return "conflict"
     if "doesn't match" in m or "mentions other project" in m:  # folder OR person filename mix-up
@@ -854,6 +860,37 @@ def main():
                         f"projects/{proj}/_session.md has {n} active lines (>5) — "
                         f"rotate the oldest into _session.cold.md"
                     )
+
+    # decision reviews (2.8): a decision with a check date is due once the date has passed with no
+    # outcome ("→ <date> held|missed|mixed: …"); malformed check dates and outcome words are flagged
+    for rel, _proj in _compact.decision_files(brain):
+        try:
+            dtext = read_text(os.path.join(brain, rel))
+        except Exception as exc:
+            warnings.append(f"{rel}: decision review skipped ({exc})")
+            continue
+        for n, line in enumerate(dtext.splitlines(), 1):
+            d = _compact.parse_decision(line)
+            if not d:
+                continue
+            if d["outcome"] and d["outcome"] not in _compact.DECISION_OUTCOMES:
+                warnings.append(
+                    f"{rel}:{n}: decision outcome '{d['outcome']}' not recognised "
+                    f"(use: {' | '.join(_compact.DECISION_OUTCOMES)})"
+                )
+            if not d["check"]:
+                continue
+            cd = parse_date(d["check"])
+            if cd is None:
+                warnings.append(f"{rel}:{n}: decision check '{d['check']}' is not a YYYY-MM-DD date")
+                continue
+            if not d["expect"]:
+                warnings.append(f"{rel}:{n}: decision has a check date but no `expect:` — nothing to measure against")
+            if not d["outcome"] and cd <= today:
+                warnings.append(
+                    f"{rel}:{n}: decision-due — check {d['check']} reached with no outcome; measure what "
+                    f"happened, then append \"→ <date> held|missed|mixed: <result>\""
+                )
 
     # tiers: more than HOT_MAX {hot} pins — only the first HOT_MAX are honored, extras go WARM
     try:

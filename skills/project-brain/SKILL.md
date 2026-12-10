@@ -1,6 +1,6 @@
 ---
 name: project-brain
-version: 2.7.2
+version: 2.8.0
 author: Slawomir Luzny <info@fixflex.co.uk> (https://fixflex.co.uk)
 description: >-
   Persistent, navigable project memory for Claude Code that survives across
@@ -100,7 +100,13 @@ brain from the codebase"): it reads the project once and costs real tokens. Proc
    reading files whole — it's a tag/keyword search across the brain.
 7. **Before proposing a choice** (a library, a host, an architecture), read the project's
    `_decisions.md` and the brain-wide `decisions.md` (`references/sessions-and-decisions.md`) so you don't re-propose
-   an option that was already weighed and rejected.
+   an option that was already weighed and rejected. Read the reviewed ones first: a `→ … missed:` line is
+   a lesson (what was expected, what actually happened) — weigh it before expecting the same again.
+8. **Decisions due** (named at session start, or `decision-due` from brain-check): a decision whose
+   `check` date passed with no outcome. When the work touches it (or the user asks), measure what
+   actually happened from real data — not from memory — and append the outcome to that same line:
+   `→ <today> held|missed|mixed: <the measured result>`. Never write an outcome you didn't measure;
+   if it can't be measured yet, move the `check` date and say why.
 
 ### Mode: save — after completing work
 1. Identify project + topic (one topic = one meaningful unit of work, not every tiny edit).
@@ -126,7 +132,9 @@ brain from the codebase"): it reads the project once and costs real tokens. Proc
 6. **If this save settled a real choice** (picked a host, a library, an architecture over alternatives),
    append one newest-first line to `projects/<project>/_decisions.md` (or `.project-brain/decisions.md`
    if brain-wide): `YYYY-MM: <chosen> > <rejected> — <why>` (`references/sessions-and-decisions.md`). Only for choices
-   someone might otherwise re-open — not every micro-pick.
+   someone might otherwise re-open — not every micro-pick. **If the choice bets on a result that can be
+   measured later** (signups, speed, cost, errors), add `· expect: <the result, with a number> · check
+   <YYYY-MM-DD>` — brain-check and the session start will bring it back on that date for its outcome.
 7. Regenerate the compact index so the fast path stays in sync — it is deterministic and free
    (no LLM, no tokens): `python3 ~/.claude/skills/project-brain/brain-compact [workspace]`.
    Always edit `index.md` (the source of truth); never hand-edit `index.compact`.

@@ -52,3 +52,28 @@ what was rejected*, so the rejected alternative is never quietly proposed again 
 - **When a decision is made, log it.** On a save that settled a real choice, append one line. This is
   not for every micro-pick — only choices someone might otherwise re-open. (A choice that must *never*
   be reopened is a `! never:` hard rule instead.)
+
+## Decision reviews — did it work? (2.8)
+
+A decision that bets on a result can say so, and be held to it. Add the expectation and a date to check:
+
+```
+2026-12: service mail > marketing mail — no marketing consent · expect: ≥10% of accounts come back · check 2027-01-10
+```
+
+When the date comes, `brain-check` warns `decision-due` (grouped under *Decisions due for review* in
+`--report`) and the session-start loader names the log with the count — never the decision text. Measure
+what actually happened, from real data, and append the outcome to the same line:
+
+```
+… · check 2027-01-10 → 2027-01-10 missed: 3 of 120 came back, none deleted
+```
+
+- **Outcomes:** `held` (it did what was expected) · `missed` (it didn't) · `mixed` (partly, or with a cost).
+- **Only measurable bets.** A choice made for a reason that can't be measured later (licence, taste,
+  a contract) stays a plain decision line — no `expect`/`check`.
+- **Never invent an outcome.** No data yet → move the `check` date forward and note why.
+- **Read the misses when planning.** A `missed` line is the brain's most useful memory: the same bet,
+  made again, should start from what happened last time.
+- Plain decision lines (no `check`) are untouched — the format is backward compatible.
+

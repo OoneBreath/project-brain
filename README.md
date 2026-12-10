@@ -2,7 +2,7 @@
 
 **Stop re-explaining your projects to the AI every session.**
 
-[![Version](https://img.shields.io/badge/version-2.7.2-blue)](CHANGELOG.md) [![tests](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml/badge.svg)](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Runtime deps](https://img.shields.io/badge/runtime%20deps-zero-success)](#how-it-works) [![Works with](https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Cursor%20%C2%B7%20Windsurf-purple)](#works-across-tools-same-brain-different-agents) [![Security: A — Skills Directory](https://www.skillsdirectory.com/api/skills/oonebreath-project-brain/badge)](https://www.skillsdirectory.com/skills/oonebreath-project-brain)
+[![Version](https://img.shields.io/badge/version-2.8.0-blue)](CHANGELOG.md) [![tests](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml/badge.svg)](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Runtime deps](https://img.shields.io/badge/runtime%20deps-zero-success)](#how-it-works) [![Works with](https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Cursor%20%C2%B7%20Windsurf-purple)](#works-across-tools-same-brain-different-agents) [![Security: A — Skills Directory](https://www.skillsdirectory.com/api/skills/oonebreath-project-brain/badge)](https://www.skillsdirectory.com/skills/oonebreath-project-brain)
 
 Project Brain is a skill that gives your AI agent a small, navigable **map** of your projects — their stack,
 decisions, pitfalls, what's done, what failed, and where you left off — so it stops forgetting, stops mixing
@@ -76,7 +76,27 @@ Then, in a session inside your workspace:
 > one-time deep backfill that reads your docs/code to pre-fill topics; it summarises what's there, it
 > doesn't invent context, so depth varies by how well a repo is documented.
 
-## Latest (2.7) — the brain grows, session start doesn't
+## Latest (2.8) — decisions that check themselves
+
+Agents forget, but they also never find out whether their advice worked. Now a decision can say what
+it bets on, and the brain brings it back on the day to measure:
+
+```
+2026-12: service email > marketing email — no marketing consent · expect: ≥10% of old accounts come back · check 2027-01-10
+```
+
+On that date `brain-check` flags it as `decision-due`, and the next session starts with a one-line
+reminder. The agent measures what actually happened — from the database or the logs, not from memory —
+and closes the line:
+
+```
+… · check 2027-01-10 → 2027-01-10 missed: 3 of 120 came back
+```
+
+Next time someone proposes the same move, the agent reads the `missed` line first. Plain decision lines
+work as before; only bets with a number need `expect`/`check`.
+
+## 2.7 — the brain grows, session start doesn't
 
 - **Index in index.** Every project gets a generated `projects/<name>/_index.compact` with its hard
   rules, where its work stopped and *every* topic. The map loaded at session start (`index.compact`)

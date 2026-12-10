@@ -3,6 +3,25 @@
 All notable changes to Project Brain are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses semantic-ish versioning.
 
+## [2.8.0] — 2026-12-10
+
+**Decision reviews: a decision can say what it expects, and the brain brings it back to check.**
+Backward compatible: existing decision lines are untouched, and no new file or field is required.
+Still zero required runtime dependencies (Python 3 stdlib only).
+
+### Added
+- **`· expect: … · check YYYY-MM-DD`** on a line in `_decisions.md` / `decisions.md`: the result the
+  choice bets on and when to measure it. Once measured: `→ YYYY-MM-DD held|missed|mixed: <result>`.
+- **`brain-check`** warns `decision-due` (with `file:line`) when a check date has passed with no outcome,
+  and flags a malformed check date, an unknown outcome word, or a check with no `expect:`. `--report`
+  groups them under *Decisions due for review*. Warnings only, never errors.
+- **`brain-inject`** adds one line at session start naming the decision logs with reviews due and how
+  many — counts and paths only, never the decision text, and only for a trusted workspace. The space it
+  takes is reserved before the map is rendered, so the whole context still fits the hook limit.
+- SKILL.md: add `expect`/`check` when a choice bets on a measurable result; when one is due, measure it
+  from real data (never invent an outcome) and append the result; read `missed` lines first when planning.
+- `tests/test-decision-review.sh` (17 checks).
+
 ## [2.7.2] — 2026-11-29
 
 ### Docs
