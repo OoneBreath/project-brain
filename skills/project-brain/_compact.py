@@ -630,7 +630,7 @@ def data_lines(compact_text):
 # --- decision reviews (2.8): a decision that says what it expects is checked against what happened ---
 # A decision line may carry an expected outcome and a date to check it, and later the outcome:
 #   2026-12: service mail > marketing mail — no consent · expect: ≥10% come back · check 2026-12-10
-#   … · check 2026-12-10 → 2026-12-10 missed: 1/86 came back
+#   … · check 2026-12-10 → 2026-12-10 missed: 3/120 came back
 # A line whose check date has passed with no "→ <date> held|missed|mixed" is due. Lines without a
 # check date are plain decisions, exactly as before.
 DECISION_CHECK_RE = re.compile(r"·\s*check\s+(\S+)")
