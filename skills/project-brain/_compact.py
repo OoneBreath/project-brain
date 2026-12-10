@@ -655,10 +655,12 @@ def decision_files(brain):
 
 
 def parse_decision(line):
-    """-> None for a comment or blank line, else {check, outcome, outcome_date, expect} (None when absent).
+    """-> None for anything but a decision line (one starting with YYYY-MM), else {check, outcome, outcome_date, expect} (None when absent).
     `check` is the raw token (validated by the caller); `outcome` the raw word after the result's date."""
     ls = line.strip()
-    if not ls or ls.startswith("#"):
+    # a decision starts with its month (optionally as a list item); headers, notes and format
+    # examples ("> Format: … · check YYYY-MM-DD") are not decisions
+    if not re.match(r"^(?:-\s*)?\d{4}-\d{2}\b", ls):
         return None
     mc = DECISION_CHECK_RE.search(ls)
     mo = DECISION_OUTCOME_RE.search(ls)

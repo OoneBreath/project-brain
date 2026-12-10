@@ -20,7 +20,7 @@ Still zero required runtime dependencies (Python 3 stdlib only).
   takes is reserved before the map is rendered, so the whole context still fits the hook limit.
 - SKILL.md: add `expect`/`check` when a choice bets on a measurable result; when one is due, measure it
   from real data (never invent an outcome) and append the result; read `missed` lines first when planning.
-- `tests/test-decision-review.sh` (17 checks).
+- `tests/test-decision-review.sh` (18 checks).
 
 ## [2.7.2] — 2026-11-29
 

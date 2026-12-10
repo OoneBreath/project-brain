@@ -44,6 +44,7 @@ cat > "$ws/.project-brain/projects/acme/_decisions.md" <<MD
 2026-01: weird > x — y · expect: z · check 2020-13-45
 2026-01: odd > x — y · expect: z · check $past → $past maybe: unclear
 2026-01: lazy > x — y · check $future
+> Format: YYYY-MM: <chosen> > <rejected> · expect: <result> · check YYYY-MM-DD → YYYY-MM-DD held|missed|mixed
 MD
 cat > "$ws/.project-brain/decisions.md" <<MD
 2026-01: EU hosting > US — contract · expect: passes the audit · check $past
@@ -61,6 +62,7 @@ if printf '%s' "$out" | grep -q "_decisions.md:5:"; then bad "decision with outc
 if printf '%s' "$out" | grep -q "_decisions.md:6: decision check '2020-13-45' is not a YYYY-MM-DD date"; then ok "bad check date flagged"; else bad "bad check date not flagged"; fi
 if printf '%s' "$out" | grep -q "_decisions.md:7: decision outcome 'maybe' not recognised"; then ok "unknown outcome word flagged"; else bad "unknown outcome not flagged"; fi
 if printf '%s' "$out" | grep -q "_decisions.md:8: decision has a check date but no \`expect:\`"; then ok "check without expect flagged"; else bad "check without expect not flagged"; fi
+if printf '%s' "$out" | grep -q "_decisions.md:9:"; then bad "format note read as a decision"; else ok "format note / header lines ignored"; fi
 if printf '%s' "$out" | grep -q "Brain OK"; then ok "warnings only, brain still OK"; else bad "decision checks turned into errors"; fi
 
 rep="$(python3 "$SKILL/brain-check" "$ws" --report 2>&1 || true)"
