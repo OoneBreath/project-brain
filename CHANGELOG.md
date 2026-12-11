@@ -19,6 +19,8 @@ Backward compatible: every line 2.8.0 read correctly is read the same way.
 - brain-check and brain-inject read the logs through one function (`review_decisions`), so the warning
   count and the session-start count can no longer disagree.
 - Examples inside ``` / ~~~ fences in a decision log are not read as decisions.
+- `tests/test-decision-review.sh` used GNU `sed -i`, so 2.8.0's CI failed on macOS (BSD sed); the
+  test now rewrites the logs with a heredoc and passes on Linux and macOS.
 
 ### Added
 - brain-check warnings: outcome with no date, impossible outcome date (`2026-13-45`), outcome dated
