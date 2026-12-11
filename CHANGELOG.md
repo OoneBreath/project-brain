@@ -3,6 +3,31 @@
 All notable changes to Project Brain are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses semantic-ish versioning.
 
+## [2.8.1] — 2026-12-11
+
+**Decision reviews: a slip in the format no longer turns a review off without a word.**
+Backward compatible: every line 2.8.0 read correctly is read the same way.
+
+### Fixed
+- `· Check`, `· check:`, `· EXPECT:` and a decision written as a `*` / `+` list item were read as plain
+  decisions, so the review never came. They are read now (case-insensitive, optional colon, `-`/`*`/`+`).
+- Only a dated `held|missed|mixed` closes a review. An outcome typo (`hled`) used to drop the decision from
+  the session-start reminder while brain-check still warned; an outcome with no date (`→ missed: …`)
+  stayed due with no hint why. Both stay due now and are flagged.
+- The outcome is read only after `· check`: an arrow in the decision's own text
+  (`cutover → 2026-12-20 planned · … · check …`) no longer closes the review.
+- brain-check and brain-inject read the logs through one function (`review_decisions`), so the warning
+  count and the session-start count can no longer disagree.
+- Examples inside ``` / ~~~ fences in a decision log are not read as decisions.
+- `tests/test-decision-review.sh` used GNU `sed -i`, so 2.8.0's CI failed on macOS (BSD sed); the
+  test now rewrites the logs with a heredoc and passes on Linux and macOS.
+
+### Added
+- brain-check warnings: outcome with no date, impossible outcome date (`2026-13-45`), outcome dated
+  before its check date or in the future, outcome with no word, `check <date>` written without `·`,
+  and a check date on a line that does not start with `YYYY-MM`. `->` is accepted for `→`.
+- `tests/test-decision-review.sh`: 35 checks (was 18).
+
 ## [2.8.0] — 2026-12-10
 
 **Decision reviews: a decision can say what it expects, and the brain brings it back to check.**
