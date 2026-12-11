@@ -74,7 +74,11 @@ parser). Paths are relative to the topic's `root:` (relative to the workspace, o
 workspace when there is no `root:` — set `root:` in a brain that catalogs several repos. For a
 `verified`/`done` topic, `brain-check` warns (`anchor-drift`) when an anchor file is missing, a symbol
 no longer appears in it, or — in a git repository — the file has commits (or uncommitted edits) dated
-after the topic's `last_done`. It runs read-only git (`git log -1 --format=%cs`, `git status`), no
+after the topic's `last_done`. For a `#symbol` defined at the top level of its file (`def`, `class`,
+`function`, `const`, `NAME = …`, a shell `name()`), only changes to that definition count — traced with
+`git log -L` — so an edit elsewhere in the same file is not drift (2.8.2). A symbol git can't pin down
+(an indented method, a name used before it is defined) falls back to the whole file. It runs read-only
+git (`git log -1 --format=%cs`, `git log -L`, `git diff`, `git status`), no
 network; outside a git repository only the first two checks run, and the report says so once. Dates
 are days: a change committed on the same day as the verification isn't detected.
 

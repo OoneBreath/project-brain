@@ -3,6 +3,25 @@
 All notable changes to Project Brain are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses semantic-ish versioning.
 
+## [2.8.2] — 2026-12-11
+
+**brain-check: less noise, same signal.** On a real brain (131 topics) the warnings went from 107 to 24
+with nothing hidden: every one of the dropped lines was either a false alarm or is still one line away.
+
+### Changed
+- **Anchor drift follows the symbol, not the whole file.** For `file#symbol` defined at the top level
+  of its file (`def`, `class`, `function`, `const`, `NAME = …`, a shell `name()`), only commits — or
+  uncommitted edits — that touch that definition count, traced with `git log -L`. An edit elsewhere in
+  the same file is no longer drift. A symbol git can't pin down (an indented method, a name that isn't
+  in the last commit yet) falls back to the whole file, exactly as before. The warning names
+  `file#symbol` when the symbol was traced and `file` when the whole file was. On the brain above,
+  13 drift warnings were all edits to other functions in the same files; none remained.
+- **Over-long topics fold into one line** past 5: the count and the three longest, and `--report` lists
+  every one under it. Up to 5 are still listed one per line. (On the brain above: 72 lines → 1.)
+
+### Added
+- `tests/test-anchor-drift.sh`: symbol-level cases (22 checks, was 13); `tests/test-long-topics.sh`.
+
 ## [2.8.1] — 2026-12-11
 
 **Decision reviews: a slip in the format no longer turns a review off without a word.**
