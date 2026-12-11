@@ -33,7 +33,7 @@ overflow, orphans, over-fragmentation) are advisory.
 
 **Anchor drift** (`anchor-drift`, advisory): for a verified/done topic with `anchors:`, it warns
 when an anchor file is missing, a `#symbol` is gone, or (in git) the file changed after the topic's
-`last_done`. `--fix` writes/clears the `· drift <date>` marker in `index.md`. Details: `format.md`.
+`last_done` — for a top-level `#symbol`, only a change to that definition counts (2.8.2). `--fix` writes/clears the `· drift <date>` marker in `index.md`. Details: `format.md`.
 
 Add `--fix` to apply the *mechanical* fixes before validating — write or clear anchor-drift markers in
 `index.md`, regenerate a missing/stale `index.compact`, and rotate any project's `_session.md` past 5 active lines into `_session.cold.md`

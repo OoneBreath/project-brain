@@ -13,7 +13,8 @@ Checks:
   - (--strict only) a topic that name-drops another known project without declaring it in
     `cross_refs:` is flagged — off by default because tightly-coupled brains reference each
     other on purpose, and flagging every legitimate mention is just noise
-  - warns on thin topics (< 300 B), over-long topics (> 40 body lines), over-fragmented
+  - warns on thin topics (< 300 B), over-long topics (> 40 body lines; more than 5 fold into one
+    line naming the longest, --report lists them all), over-fragmented
     projects (> 15 topics), and session-log overflow (> 5 active lines)
   - conflict detector: a single project that names two of the same mutually-exclusive tech
     (a relational DB, or a host) across its index stack and topic files — likely a stale fact.
@@ -27,7 +28,8 @@ Checks:
   - hidden-chars (error): zero-width, bidi-control or Unicode tag characters anywhere in the brain
   - anchor-drift (warning): a verified/done topic lists `anchors:` (files, optionally #symbol, relative
     to its `root:` or the workspace) and an anchor is missing, a symbol is gone, or — in a git
-    repo — the file has commits (or uncommitted edits) after the topic's last_done. --fix writes
+    repo — the file has commits (or uncommitted edits) after the topic's last_done; for a
+    #symbol defined at the top level of its file, only changes to that definition count. --fix writes
     "· drift <date>" into that topic's index.md status bracket (the compact shows ✓v?) and
     removes it once the topic is re-verified. Read-only git, no network.
   - decision reviews (warning): a line in _decisions.md / decisions.md with "· check YYYY-MM-DD"
@@ -75,6 +77,7 @@ FINISHED_STATUS = {"verified", "done"}   # only finished claims can go "stale"
 STALE_DAYS = 180                          # horizon used when a topic has no explicit review_by
 THIN_BYTES = 300
 MAX_BODY_LINES = 40                       # a topic longer than this wants splitting (memory hygiene)
+LONG_FOLD = 5                             # more over-long topics than this fold into one warning line
 
 
 def skill_version():
@@ -341,6 +344,76 @@ def _git(cwd, *args):
     return r.stdout.strip() if r.returncode == 0 else None
 
 
+# --- symbol-level drift (2.8.2): for "file#symbol", only a change to that symbol counts ---
+# A top-level definition (one that starts at column 0, as git's default funcname lines do) is traced
+# with `git log -L :<regex>:<file>`, so an edit elsewhere in the same file is no longer drift. Anything
+# else — an indented method, a name git can't pin down — falls back to the whole file, as before.
+_SYMBOL_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_DEF_KEYWORDS = (r"(?:export[ \t]+)?(?:default[ \t]+)?(?:async[ \t]+)?"
+                 r"(?:def|class|function\*?|const|let|var|func|fn|sub|readonly|declare)[ \t]+")
+_FUNCNAME_LINE_RE = re.compile(r"[A-Za-z_$]")  # git's default funcname line: starts with one of these
+
+
+def _bre_escape(text):
+    """Escape a literal for a POSIX basic regex (git -L uses one): only these are special in a BRE."""
+    return re.sub(r"([\\.\[\]*^$])", r"\\\1", text)
+
+
+def symbol_span(text, symbol):
+    """-> (BRE for git -L, first line, last line) of the top-level definition of `symbol` in `text`, or
+    None when there isn't one that can be traced safely. The span mirrors what git -L takes for the
+    default diff driver: from the definition to the line before the next line starting a statement
+    at column 0."""
+    if not _SYMBOL_NAME_RE.fullmatch(symbol or ""):
+        return None
+    sym = re.escape(symbol)
+    lines = text.splitlines()
+    patterns = (re.compile(r"^" + _DEF_KEYWORDS + sym + r"(?=[^\w$])"),     # def/class/function/const …
+                re.compile(r"^" + sym + r"(?=[ \t]*(?:=[^=]|\(\)))"))       # NAME = …, shell name() {
+    for rx in patterns:
+        for i, line in enumerate(lines):
+            m = rx.match(line)
+            if not m:
+                continue
+            nxt = line[m.end():m.end() + 1]
+            prefix = line[:m.end()]
+            if ":" in prefix or not nxt:  # ':' would end git's -L:<regex>: early
+                return None
+            bre = "^" + _bre_escape(prefix) + "[^A-Za-z0-9_$]"
+            end = len(lines)
+            for j in range(i + 1, len(lines)):
+                if _FUNCNAME_LINE_RE.match(lines[j][:1] or " "):
+                    end = j
+                    break
+            return bre, i + 1, end
+    return None
+
+
+def _symbol_changed_date(root, full, span):
+    """Date (YYYY-MM-DD) of the last commit that touched the symbol's lines, or None if git can't say."""
+    rel = os.path.relpath(full, root)
+    out = _git(root, "log", "-1", "--format=%cs", "-L", ":%s:%s" % (span[0], rel))
+    if not out:
+        return None
+    first = out.splitlines()[0].strip()
+    return first if parse_date(first) else None
+
+
+def _uncommitted_touches(root, full, span):
+    """True / False: do the working-tree edits to `full` touch the symbol's lines? None if git can't say."""
+    rel = os.path.relpath(full, root)
+    diff = _git(root, "diff", "-U0", "HEAD", "--", rel)
+    if diff is None:
+        return None
+    first, last = span[1], span[2]
+    for m in re.finditer(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", diff, re.M):
+        start, count = int(m.group(1)), int(m.group(2) or "1")
+        lo, hi = (start, start + count - 1) if count else (start, start + 1)  # count 0: lines removed after `start`
+        if lo <= last and hi >= first:
+            return True
+    return False
+
+
 def topic_root(brain, fm):
     workspace = os.path.dirname(os.path.abspath(brain))
     root = os.path.expanduser((fm.get("root") or "").strip().strip("'\""))
@@ -363,13 +436,28 @@ def topic_anchor_drift(brain, fm, index_date):
         full = path if os.path.isabs(path) else os.path.join(root, path)
         changed = None  # the date the code changed after verification, if it did
         if in_git and verified:
-            last = _git(root, "log", "-1", "--format=%cs", "--", full)
+            span = None
+            if symbol and os.path.isfile(full):
+                try:
+                    span = symbol_span(read_text(full), symbol)
+                except (OSError, UnicodeDecodeError):
+                    span = None
+            last = _symbol_changed_date(root, full, span) if span else None
+            if last is None:  # no traceable symbol: any commit to the file counts
+                span = None
+                last = _git(root, "log", "-1", "--format=%cs", "--", full)
             if last and parse_date(last) and parse_date(last) > verified:
                 changed = last
-            elif os.path.isfile(full) and _git(root, "status", "--porcelain", "--", full):
-                mtime = date.fromtimestamp(os.path.getmtime(full))
-                if mtime > verified:
-                    changed = mtime.isoformat()
+            elif os.path.isfile(full):
+                status = _git(root, "status", "--porcelain", "--", full)
+                if status:
+                    mtime = date.fromtimestamp(os.path.getmtime(full))
+                    touched = True
+                    if span and not status.startswith("??"):
+                        touched = _uncommitted_touches(root, full, span)
+                        touched = True if touched is None else touched
+                    if touched and mtime > verified:
+                        changed = mtime.isoformat()
         if changed and (latest is None or changed > latest):
             latest = changed
         if not os.path.exists(full):
@@ -383,7 +471,8 @@ def topic_anchor_drift(brain, fm, index_date):
             if not re.search(r"(?<![\w$])" + re.escape(symbol) + r"(?![\w$])", text):
                 problems.append(f"symbol missing: {anchor}")
         if changed:
-            problems.append(f"code changed since this was verified on {verified}: {path} ({changed}) — "
+            what = anchor if (in_git and span) else path  # "file#symbol" when only the symbol was traced
+            problems.append(f"code changed since this was verified on {verified}: {what} ({changed}) — "
                             "re-verify before trusting")
     return problems, latest, root, in_git
 
@@ -668,6 +757,7 @@ def main():
     # 2. validate every topic file on disk + find orphans / thin / fragmentation
     per_project = {}
     tech_sources = {}  # project -> group -> canon-token -> {sources} (for the conflict detector)
+    long_topics = []   # (rel, body lines) of topics over MAX_BODY_LINES
     if os.path.isdir(projects_dir):
         for root, _dirs, files in os.walk(projects_dir):
             for name in files:
@@ -748,10 +838,7 @@ def main():
                 body = text[m.end():] if (m := re.match(r"---\s*\n.*?\n---", text, re.S)) else text
                 body_lines = sum(1 for ln in body.splitlines() if ln.strip())
                 if body_lines > MAX_BODY_LINES:
-                    warnings.append(
-                        f"{rel}: {body_lines} body lines (>{MAX_BODY_LINES}) — too long, "
-                        f"split or trim (memory hygiene)"
-                    )
+                    long_topics.append((rel, body_lines))
                 if rel not in linked:
                     warnings.append(f"{rel}: not linked from index.md (orphan)")
 
@@ -772,6 +859,21 @@ def main():
                         (tech_sources.setdefault(folder, {})
                                      .setdefault(group, {})
                                      .setdefault(canon, set()).add(rel))
+
+    # over-long topics (2.8.2): a few are listed one per line; past LONG_FOLD they fold into one line
+    # naming the longest, and --report lists every one under it — on a grown brain most topics run long,
+    # and dozens of identical lines buried the warnings that need action
+    long_topics.sort(key=lambda t: (-t[1], t[0]))
+    long_fold, long_detail = None, []
+    if len(long_topics) > LONG_FOLD:
+        top = ", ".join(f"{rel} ({n})" for rel, n in long_topics[:3])
+        long_fold = (f"{len(long_topics)} topics over {MAX_BODY_LINES} body lines — longest: {top}; split or "
+                     f"trim the longest first (memory hygiene; --report lists every one)")
+        warnings.append(long_fold)
+        long_detail = [f"{rel}: {n} body lines" for rel, n in long_topics]
+    else:
+        for rel, n in long_topics:
+            warnings.append(f"{rel}: {n} body lines (>{MAX_BODY_LINES}) — too long, split or trim (memory hygiene)")
 
     for proj, n in per_project.items():
         if n > _compact.TOPIC_THRESHOLD:
@@ -939,6 +1041,9 @@ def main():
                 print(f"\n  {title} ({len(items)}):")
                 for w in items:
                     print(f"    ⚠ {w}")
+                    if w is long_fold:
+                        for d in long_detail:
+                            print(f"        {d}")
         print_hard_rules(brain, hard_rules)
         if not errors and not warnings:
             print("\n  ✓ clean — no errors, no warnings")

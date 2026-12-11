@@ -2,6 +2,8 @@
 # anchor-drift: a verified topic lists `anchors:`; brain-check warns when the code under them changed
 # after the topic's last_done (git), when a symbol is gone or a file is missing; --fix writes and
 # clears "· drift <date>" in index.md, and the compact shows ✓v?. Without git: existence checks only.
+# 2.8.2: a top-level #symbol drifts only when its own definition changes (committed or not); an
+# indented symbol falls back to the whole file.
 set -euo pipefail
 
 SKILL="$(cd "$(dirname "${BASH_SOURCE[0]}")/../skills/project-brain" && pwd)"
@@ -63,7 +65,7 @@ if [ -z "$(drift_lines)" ]; then ok "unrelated commit: no drift"; else bad "unre
 
 # 3. a commit to an anchor file -> drift, dated
 printf 'def get_or_set(key):\n    return key * 2\n' > "$WS/app/src/cache.py"; commit 2026-02-02 "change cache"
-if drift_lines | grep -q "code changed since this was verified on 2026-01-10: src/cache.py (2026-02-02)"; then
+if drift_lines | grep -q "code changed since this was verified on 2026-01-10: src/cache.py#get_or_set (2026-02-02)"; then
   ok "anchor commit: drift reported with dates"; else bad "anchor commit not reported: $(drift_lines)"; fi
 if check --report | grep -q "Anchors (code changed since the topic was verified)"; then ok "report has an Anchors section"; else bad "report lacks Anchors section"; fi
 
@@ -102,8 +104,74 @@ if drift_lines | grep -q "anchor missing: src/other.py (changed 2026-02-11)"; th
 write_brain 2026-02-12
 if ! drift_lines | grep -q "code changed since"; then ok "re-verified after the last commit: no change reported"; else bad "change reported right after re-verify"; fi
 printf 'def get_or_set(key):\n    return key\n' > "$WS/app/src/cache.py"
+# (the symbol exists only in the working tree, not in HEAD: git has no history for it -> the whole file counts)
 if drift_lines | grep -q "code changed since this was verified on 2026-02-12: src/cache.py ($(date +%Y-%m-%d))"; then
   ok "uncommitted edit: drift"; else bad "uncommitted edit not caught: $(drift_lines)"; fi
+
+# 10. symbol-level (2.8.2): only a change to the anchored definition counts
+SW="$TMP/sym"; SB="$SW/.project-brain"; mkdir -p "$SW/app" "$SB/projects/acme"
+git -C "$SW" init -q
+scommit() { git -C "$SW" add -A app; GIT_AUTHOR_DATE="$1T12:00:00" GIT_COMMITTER_DATE="$1T12:00:00" \
+  git -C "$SW" -c user.email=t@example.invalid -c user.name=t commit -qm "$2"; }
+cat > "$SW/app/lib.py" <<'PYF'
+import os
+
+LIMIT = 10
+
+
+def first(x):
+    return x
+
+
+def second(x):
+    return x * 2
+
+
+class Box:
+    def inner(self):
+        return 1
+PYF
+scommit 2026-03-01 "initial"
+cat > "$SB/index.md" <<'MD'
+# Project Brain — index
+
+## acme  (Python)
+- lib → helpers  [✓ verified 2026-03-02 · v1] → projects/acme/lib.md
+MD
+cat > "$SB/projects/acme/lib.md" <<'MD'
+---
+project: acme
+topic: lib
+status: verified
+last_done: 2026-03-02
+root: app
+anchors: [lib.py#first, lib.py#LIMIT, lib.py#inner]
+version: 1
+---
+The helpers: first() returns its argument, LIMIT caps it, Box.inner is the method. Padding padding
+padding padding padding padding padding padding padding padding padding padding padding padding.
+MD
+sdrift() { python3 "$SKILL/brain-check" "$SW" 2>&1 | grep "code changed" || true; }
+sedit() { python3 - "$SW/app/lib.py" "$1" "$2" <<'PYE'
+import sys
+p, a, b = sys.argv[1:4]; s = open(p).read(); assert a in s, a; open(p, "w").write(s.replace(a, b, 1))
+PYE
+}
+sedit "return x * 2" "return x * 3"; scommit 2026-03-05 "change second"
+out="$(sdrift)"
+if ! printf '%s' "$out" | grep -qE "lib.py#(first|LIMIT)"; then ok "edit to another function: anchored top-level symbols not drifted"; else bad "other-function edit flagged: $out"; fi
+if printf '%s' "$out" | grep -q "verified on 2026-03-02: lib.py (2026-03-05)"; then ok "indented symbol falls back to the whole file"; else bad "indented fallback: $out"; fi
+sedit "return x
+" "return x + 1
+"; scommit 2026-03-06 "change first"
+if sdrift | grep -q "lib.py#first (2026-03-06)"; then ok "edit to the anchored function: drift"; else bad "anchored function edit missed: $(sdrift)"; fi
+# re-verified, then uncommitted edits: elsewhere -> no drift for the top-level symbols; in LIMIT -> drift
+sed -i.bak "s/2026-03-02/2026-03-07/" "$SB/projects/acme/lib.md" "$SB/index.md"; rm -f "$SB"/projects/acme/lib.md.bak "$SB"/index.md.bak
+sed -i.bak "s/anchors: \[lib.py#first, lib.py#LIMIT, lib.py#inner\]/anchors: [lib.py#first, lib.py#LIMIT]/" "$SB/projects/acme/lib.md"; rm -f "$SB/projects/acme/lib.md.bak"
+sedit "return x * 3" "return x * 4"
+if [ -z "$(sdrift)" ]; then ok "uncommitted edit elsewhere: no drift"; else bad "uncommitted edit elsewhere flagged: $(sdrift)"; fi
+sedit "LIMIT = 10" "LIMIT = 20"
+if sdrift | grep -q "code changed since this was verified on 2026-03-07: lib.py#LIMIT"; then ok "uncommitted edit to the anchored constant: drift"; else bad "uncommitted constant edit missed: $(sdrift)"; fi
 
 # 9. not a git repository -> existence checks only, with one note
 NG="$TMP/nogit"
