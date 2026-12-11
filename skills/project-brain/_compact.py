@@ -632,10 +632,21 @@ def data_lines(compact_text):
 #   2026-12: service mail > marketing mail — no consent · expect: ≥10% come back · check 2026-12-10
 #   … · check 2026-12-10 → 2026-12-10 missed: 3/120 came back
 # A line whose check date has passed with no "→ <date> held|missed|mixed" is due. Lines without a
-# check date are plain decisions, exactly as before.
-DECISION_CHECK_RE = re.compile(r"·\s*check\s+(\S+)")
-DECISION_OUTCOME_RE = re.compile(r"→\s*(\d{4}-\d{2}-\d{2})\s+([A-Za-z]+)\b")
+# check date are plain decisions, exactly as before. brain-check and brain-inject both read the logs
+# through review_decisions(), so they always agree on what is due (2.8.1).
 DECISION_OUTCOMES = ("held", "missed", "mixed")
+# a decision starts with its month, optionally as a list item (-, * or +); headers, notes and format
+# examples ("> Format: … · check YYYY-MM-DD") are not decisions
+DECISION_START_RE = re.compile(r"^(?:[-*+]\s*)?\d{4}-\d{2}\b")
+# "· check 2026-12-10", also "· Check …" and "· check: …" — a near miss must not silently turn the
+# review off (2.8.1)
+DECISION_CHECK_RE = re.compile(r"·\s*check\b\s*:?\s*([^\s→]+?)(?=\s|→|->|$)", re.I)
+DECISION_EXPECT_RE = re.compile(r"·\s*expect\b\s*:", re.I)
+# "check <date>" written without the "·" — plain text, so the review would never come
+DECISION_LOOSE_CHECK_RE = re.compile(r"\bcheck\b\s*:?\s*\d{4}-\d{1,2}-\d{1,2}", re.I)
+# the outcome, read only AFTER the check date (an arrow in the decision's own text is not one);
+# "->" is accepted for "→"
+DECISION_OUTCOME_RE = re.compile(r"(?:→|->)\s*(?:(\d{4}-\d{1,2}-\d{1,2})\b\s*:?\s*)?([A-Za-z]+)?")
 
 
 def decision_files(brain):
@@ -655,21 +666,31 @@ def decision_files(brain):
 
 
 def parse_decision(line):
-    """-> None for anything but a decision line (one starting with YYYY-MM), else {check, outcome, outcome_date, expect} (None when absent).
-    `check` is the raw token (validated by the caller); `outcome` the raw word after the result's date."""
+    """-> None for anything but a decision line (one starting with YYYY-MM), else a dict:
+    check         the raw token after "· check" (validated by the caller), or None
+    expect        True when the line has "· expect:"
+    arrow         True when an outcome arrow follows the check date
+    outcome       the word after the arrow (and its date), lowercased, or None
+    outcome_date  the raw date after the arrow, or None
+    loose_check   True when the line mentions "check <date>" but not as "· check <date>"."""
     ls = line.strip()
-    # a decision starts with its month (optionally as a list item); headers, notes and format
-    # examples ("> Format: … · check YYYY-MM-DD") are not decisions
-    if not re.match(r"^(?:-\s*)?\d{4}-\d{2}\b", ls):
+    if not DECISION_START_RE.match(ls):
         return None
+    d = {"check": None, "expect": bool(DECISION_EXPECT_RE.search(ls)), "arrow": False,
+         "outcome": None, "outcome_date": None, "loose_check": False}
     mc = DECISION_CHECK_RE.search(ls)
-    mo = DECISION_OUTCOME_RE.search(ls)
-    return {
-        "check": mc.group(1) if mc else None,
-        "outcome": mo.group(2).lower() if mo else None,
-        "outcome_date": mo.group(1) if mo else None,
-        "expect": bool(re.search(r"·\s*expect\s*:", ls)),
-    }
+    if not mc:
+        d["loose_check"] = bool(DECISION_LOOSE_CHECK_RE.search(ls))
+        return d
+    d["check"] = mc.group(1).rstrip(".,;:")
+    tail = ls[mc.end():]
+    i = min((j for j in (tail.find("→"), tail.find("->")) if j >= 0), default=-1)
+    if i >= 0:
+        mo = DECISION_OUTCOME_RE.match(tail, i)
+        d["arrow"] = True
+        d["outcome_date"] = mo.group(1)
+        d["outcome"] = mo.group(2).lower() if mo.group(2) else None
+    return d
 
 
 def _valid_date(s):
@@ -684,19 +705,87 @@ def _valid_date(s):
         return False
 
 
-def due_decisions(brain, today):
-    """{relative path: [(line number, check date)]} of decisions whose check date (YYYY-MM-DD) is on or
-    before `today` (YYYY-MM-DD) and that have no outcome yet. Read-only; unreadable files are skipped."""
-    due = {}
+def _decision_lines(text):
+    """(line number, stripped line) of every line outside fenced code blocks (``` / ~~~): a format
+    example inside a fence is not a decision."""
+    fence = None
+    for n, line in enumerate(text.splitlines(), 1):
+        ls = line.strip()
+        if fence:
+            if ls.startswith(fence):
+                fence = None
+            continue
+        if ls.startswith("```") or ls.startswith("~~~"):
+            fence = ls[:3]
+            continue
+        yield n, ls
+
+
+def review_decisions(brain, today=None):
+    """Read every decision log once -> (due, problems).
+    due       {relative path: [(line number, check date)]}: a valid check date on or before `today`
+              (YYYY-MM-DD, default: the local date) and no valid outcome yet — a dated held|missed|mixed.
+              An outcome with a typo, or with no date, leaves the decision due.
+    problems  [(relative path, line number or None, message)] for lines that would not work as meant.
+    Read-only; an unreadable log is a problem, not a crash."""
+    if today is None:
+        from datetime import date
+        today = date.today().isoformat()
+    words = "|".join(DECISION_OUTCOMES)
+    due, problems = {}, []
     for rel, _project in decision_files(brain):
         try:
             text = read_text(os.path.join(brain, rel))
-        except (OSError, UnicodeDecodeError):
+        except (OSError, UnicodeDecodeError) as exc:
+            problems.append((rel, None, "decision review skipped (%s)" % exc))
             continue
-        for n, line in enumerate(text.splitlines(), 1):
-            d = parse_decision(line)
-            if not d or not d["check"] or d["outcome"]:
+        for n, ls in _decision_lines(text):
+            d = parse_decision(ls)
+            if d is None:
+                # "· check <real date>" on a line that doesn't start with YYYY-MM is never reviewed
+                mc = DECISION_CHECK_RE.search(ls)
+                if mc and not ls.startswith(">") and _valid_date(mc.group(1).rstrip(".,;:")):
+                    problems.append((rel, n, "decision line has a check date but does not start with "
+                                             "YYYY-MM, so it is not read as a decision"))
                 continue
-            if _valid_date(d["check"]) and d["check"] <= today:
+            if d["loose_check"]:
+                problems.append((rel, n, "decision mentions a check date but not as \"· check YYYY-MM-DD\" "
+                                         "— it will never come up for review"))
+            if not d["check"]:
+                continue
+            if not _valid_date(d["check"]):
+                problems.append((rel, n, "decision check '%s' is not a YYYY-MM-DD date" % d["check"]))
+                continue
+            if not d["expect"]:
+                problems.append((rel, n, "decision has a check date but no `expect:` — nothing to measure against"))
+            closed = False
+            if d["arrow"]:
+                od = d["outcome_date"]
+                if od is None:
+                    problems.append((rel, n, "decision outcome has no date — write \"→ YYYY-MM-DD %s: "
+                                             "<result>\"" % words))
+                elif not _valid_date(od):
+                    problems.append((rel, n, "decision outcome date '%s' is not a real YYYY-MM-DD date" % od))
+                else:
+                    if od < d["check"]:
+                        problems.append((rel, n, "decision outcome dated %s, before its check date %s"
+                                                 % (od, d["check"])))
+                    if od > today:
+                        problems.append((rel, n, "decision outcome dated %s, in the future — an outcome "
+                                                 "is measured, never written ahead" % od))
+                if d["outcome"] is None:
+                    problems.append((rel, n, "decision outcome has no word (use: %s)"
+                                             % " | ".join(DECISION_OUTCOMES)))
+                elif d["outcome"] not in DECISION_OUTCOMES:
+                    problems.append((rel, n, "decision outcome '%s' not recognised (use: %s)"
+                                             % (d["outcome"], " | ".join(DECISION_OUTCOMES))))
+                closed = (od is not None and _valid_date(od)
+                          and d["outcome"] in DECISION_OUTCOMES)
+            if not closed and d["check"] <= today:
                 due.setdefault(rel, []).append((n, d["check"]))
-    return due
+    return due, problems
+
+
+def due_decisions(brain, today=None):
+    """{relative path: [(line number, check date)]} of decisions due for review — see review_decisions."""
+    return review_decisions(brain, today)[0]

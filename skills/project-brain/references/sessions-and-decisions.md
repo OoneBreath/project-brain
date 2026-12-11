@@ -75,5 +75,13 @@ what actually happened, from real data, and append the outcome to the same line:
 - **Never invent an outcome.** No data yet → move the `check` date forward and note why.
 - **Read the misses when planning.** A `missed` line is the brain's most useful memory: the same bet,
   made again, should start from what happened last time.
+- **Only a dated outcome closes a review.** `→ YYYY-MM-DD held|missed|mixed`, written after the check
+  date. An outcome with no date, an impossible date or a misspelt word (`hled`) leaves the decision due,
+  and `brain-check` says what is wrong with it. An arrow in the decision's own text, before `· check`, is
+  not an outcome.
+- **Forgiving about case and small slips:** `· Check`, `· check:`, `· EXPECT:`, `Held` and `->` for `→` all
+  work, and a decision may be a `-`, `*` or `+` list item. A check date the reader would still miss
+  (written without `·`, or on a line that does not start with `YYYY-MM`) is flagged. Examples inside a
+  ``` fence are not read as decisions.
 - Plain decision lines (no `check`) are untouched — the format is backward compatible.
 

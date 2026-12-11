@@ -50,8 +50,7 @@ DUE_BUDGET = 400     # the decisions-due reminder's own cap
 def due_reminder(brain):
     """One line naming the decision logs with decisions whose check date has passed and that have no
     outcome yet (2.8), or None. Counts and file paths only — never the decision text itself."""
-    from datetime import date
-    due = _compact.due_decisions(brain, date.today().isoformat())
+    due = _compact.due_decisions(brain)
     if not due:
         return None
     n = sum(len(v) for v in due.values())
