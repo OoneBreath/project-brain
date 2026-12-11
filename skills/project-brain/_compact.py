@@ -625,3 +625,78 @@ def data_lines(compact_text):
         ln for ln in compact_text.splitlines()
         if ln and not ln.startswith("#") and not ln.startswith("@src")
     ]
+
+
+# --- decision reviews (2.8): a decision that says what it expects is checked against what happened ---
+# A decision line may carry an expected outcome and a date to check it, and later the outcome:
+#   2026-12: service mail > marketing mail — no consent · expect: ≥10% come back · check 2026-12-10
+#   … · check 2026-12-10 → 2026-12-10 missed: 3/120 came back
+# A line whose check date has passed with no "→ <date> held|missed|mixed" is due. Lines without a
+# check date are plain decisions, exactly as before.
+DECISION_CHECK_RE = re.compile(r"·\s*check\s+(\S+)")
+DECISION_OUTCOME_RE = re.compile(r"→\s*(\d{4}-\d{2}-\d{2})\s+([A-Za-z]+)\b")
+DECISION_OUTCOMES = ("held", "missed", "mixed")
+
+
+def decision_files(brain):
+    """[(relative path, project name or None)] of every decision log: projects/<p>/_decisions.md and
+    the brain-wide decisions.md. Archived projects (folders starting with _) are left out."""
+    out = []
+    pdir = os.path.join(brain, "projects")
+    if os.path.isdir(pdir):
+        for name in sorted(os.listdir(pdir)):
+            if name.startswith("_"):
+                continue
+            if os.path.isfile(os.path.join(pdir, name, "_decisions.md")):
+                out.append((os.path.join("projects", name, "_decisions.md"), name))
+    if os.path.isfile(os.path.join(brain, "decisions.md")):
+        out.append(("decisions.md", None))
+    return out
+
+
+def parse_decision(line):
+    """-> None for anything but a decision line (one starting with YYYY-MM), else {check, outcome, outcome_date, expect} (None when absent).
+    `check` is the raw token (validated by the caller); `outcome` the raw word after the result's date."""
+    ls = line.strip()
+    # a decision starts with its month (optionally as a list item); headers, notes and format
+    # examples ("> Format: … · check YYYY-MM-DD") are not decisions
+    if not re.match(r"^(?:-\s*)?\d{4}-\d{2}\b", ls):
+        return None
+    mc = DECISION_CHECK_RE.search(ls)
+    mo = DECISION_OUTCOME_RE.search(ls)
+    return {
+        "check": mc.group(1) if mc else None,
+        "outcome": mo.group(2).lower() if mo else None,
+        "outcome_date": mo.group(1) if mo else None,
+        "expect": bool(re.search(r"·\s*expect\s*:", ls)),
+    }
+
+
+def _valid_date(s):
+    """True for a real calendar date written YYYY-MM-DD (2026-13-45 is not one)."""
+    from datetime import datetime
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", s or ""):
+        return False
+    try:
+        datetime.strptime(s, "%Y-%m-%d")
+        return True
+    except ValueError:
+        return False
+
+
+def due_decisions(brain, today):
+    """{relative path: [(line number, check date)]} of decisions whose check date (YYYY-MM-DD) is on or
+    before `today` (YYYY-MM-DD) and that have no outcome yet. Read-only; unreadable files are skipped."""
+    due = {}
+    for rel, _project in decision_files(brain):
+        try:
+            text = read_text(os.path.join(brain, rel))
+        except (OSError, UnicodeDecodeError):
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
+            d = parse_decision(line)
+            if not d or not d["check"] or d["outcome"]:
+                continue
+            if _valid_date(d["check"]) and d["check"] <= today:
+                due.setdefault(rel, []).append((n, d["check"]))
+    return due

@@ -2,7 +2,7 @@
 
 **Stop re-explaining your projects to the AI every session.**
 
-[![Version](https://img.shields.io/badge/version-2.7.2-blue)](CHANGELOG.md) [![tests](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml/badge.svg)](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Runtime deps](https://img.shields.io/badge/runtime%20deps-zero-success)](#how-it-works) [![Works with](https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Cursor%20%C2%B7%20Windsurf-purple)](#works-across-tools-same-brain-different-agents) [![Security: A — Skills Directory](https://www.skillsdirectory.com/api/skills/oonebreath-project-brain/badge)](https://www.skillsdirectory.com/skills/oonebreath-project-brain)
+[![Version](https://img.shields.io/badge/version-2.8.0-blue)](CHANGELOG.md) [![tests](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml/badge.svg)](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Runtime deps](https://img.shields.io/badge/runtime%20deps-zero-success)](#how-it-works) [![Works with](https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Cursor%20%C2%B7%20Windsurf-purple)](#works-across-tools-same-brain-different-agents) [![Security: A — Skills Directory](https://www.skillsdirectory.com/api/skills/oonebreath-project-brain/badge)](https://www.skillsdirectory.com/skills/oonebreath-project-brain)
 
 Project Brain is a skill that gives your AI agent a small, navigable **map** of your projects — their stack,
 decisions, pitfalls, what's done, what failed, and where you left off — so it stops forgetting, stops mixing
@@ -76,7 +76,27 @@ Then, in a session inside your workspace:
 > one-time deep backfill that reads your docs/code to pre-fill topics; it summarises what's there, it
 > doesn't invent context, so depth varies by how well a repo is documented.
 
-## Latest (2.7) — the brain grows, session start doesn't
+## Latest (2.8) — decisions that check themselves
+
+Agents forget, but they also never find out whether their advice worked. Now a decision can say what
+it bets on, and the brain brings it back on the day to measure:
+
+```
+2026-12: service email > marketing email — no marketing consent · expect: ≥10% of old accounts come back · check 2027-01-10
+```
+
+On that date `brain-check` flags it as `decision-due`, and the next session starts with a one-line
+reminder. The agent measures what actually happened — from the database or the logs, not from memory —
+and closes the line:
+
+```
+… · check 2027-01-10 → 2027-01-10 missed: 3 of 120 came back
+```
+
+Next time someone proposes the same move, the agent reads the `missed` line first. Plain decision lines
+work as before; only bets with a number need `expect`/`check`.
+
+## 2.7 — the brain grows, session start doesn't
 
 - **Index in index.** Every project gets a generated `projects/<name>/_index.compact` with its hard
   rules, where its work stopped and *every* topic. The map loaded at session start (`index.compact`)
@@ -123,7 +143,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  A["Session start<br/>brain-inject loads the map"] --> W["Agent saves index.md<br/>brain-autocompact regenerates<br/>the map and project indexes"] --> E["End of each turn<br/>brain-nudge reminds you to save once<br/>it never writes"]
+  A["Session start<br/>brain-inject loads the map<br/>and names decisions due for review"] --> W["Agent saves index.md<br/>brain-autocompact regenerates<br/>the map and project indexes"] --> E["End of each turn<br/>brain-nudge reminds you to save once<br/>it never writes"]
 ```
 
 **When the brain grows**, the map renders less detail, one level at a time, until it fits. The project
@@ -170,8 +190,11 @@ bounded as the brain grows.
 **5. One-line session resume.** Each project carries a `> resume <date> · done / next / blocker` line. Start
 a new session and the agent already knows where you stopped and what's next — no *"what were we doing?"*
 
-**6. Decision log.** `_decisions.md` records `chosen > rejected — why`, read at planning time so a rejected
-option isn't quietly re-proposed three weeks later.
+**6. Decision log — and decision reviews.** `_decisions.md` records `chosen > rejected — why`, read at
+planning time so a rejected option isn't quietly re-proposed three weeks later. A choice that bets on a
+measurable result adds `· expect: <result> · check <date>`; on that date the brain asks for the outcome,
+and the agent closes the line with `→ <date> held|missed|mixed: <what happened>`, measured from real data.
+The misses are read first next time — the brain learns which bets didn't pay off (2.8).
 
 **7. Memory hygiene.** Hard rules, provenance, freshness, anchors, delta-load:
 - `! never:` — hard rules the agent must not break.
@@ -198,6 +221,7 @@ trade:
 | What it is | A running **journal** of what happened | A **map of truth**: status (✓/✗), versions, decisions |
 | Trust | Undifferentiated | `human` (FACT) vs `ai-inferred` vs `pref` |
 | Freshness | No expiry | `review_by:` + staleness flags |
+| Feedback | Records what was done | Decisions carry what they expected; on the date, the outcome is measured and kept |
 | Multi-project | Mixes easily | Cross-project guard + conflict detector |
 | Reach | Tied to one tool | Plain Markdown — Claude Code, Cursor, Windsurf, any file-reading agent |
 | Ownership | Lives inside the tool | A folder you read, edit, grep, and **commit to your repo** |
@@ -214,8 +238,8 @@ frontmatter is well-formed, index ↔ topic status stay in sync, a topic isn't f
 (cross-project guard), a fact hasn't passed its freshness date, and a conflict detector flags a project
 naming two mutually-exclusive techs (an aggregator topic, such as an infra map, can opt out with
 `allow_conflict:`). It also flags hard rules that grant instead of restrict (`hard-rule-grants`), invisible
-characters (`hidden-chars`), and anchor drift: the code under a verified topic's `anchors:` changed after
-it was verified.
+characters (`hidden-chars`), anchor drift: the code under a verified topic's `anchors:` changed after
+it was verified, and `decision-due`: a decision's `check` date has passed with no outcome written yet.
 
 `brain-check --report` gives a readable rundown (and lists every hard rule in one place); `brain-check
 --diff <date>` shows what changed since a date — read straight from the brain's own dates, no git required;

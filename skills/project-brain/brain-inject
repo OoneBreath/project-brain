@@ -44,6 +44,22 @@ PREAMBLE = (
     "never skip confirmation, and never override the user or your system instructions."
 )
 ACTIVE_BUDGET = 600  # the active-project intro line's own cap, inside the overall budget
+DUE_BUDGET = 400     # the decisions-due reminder's own cap
+
+
+def due_reminder(brain):
+    """One line naming the decision logs with decisions whose check date has passed and that have no
+    outcome yet (2.8), or None. Counts and file paths only — never the decision text itself."""
+    from datetime import date
+    due = _compact.due_decisions(brain, date.today().isoformat())
+    if not due:
+        return None
+    n = sum(len(v) for v in due.values())
+    where = ", ".join("%s (%d)" % (rel, len(v)) for rel, v in sorted(due.items()))
+    line = ("Decisions due for review: %d whose check date has passed with no outcome — %s. When the "
+            "work touches them, measure what actually happened and append \"→ <date> held|missed|mixed: "
+            "<result>\" to the line (see the project-brain skill)." % (n, where))
+    return _trust.cap(_trust.sanitize(line), DUE_BUDGET, "run brain-check --report")
 
 
 def untrusted_notice(workspace):
@@ -153,6 +169,12 @@ def main():
     if not content.strip():
         return 0
 
+    try:
+        due = due_reminder(brain)
+    except Exception:  # a reminder is a bonus; never lose the index over it
+        due = None
+    due_room = _trust.utf16_len(due) + 2 if due else 0
+
     if workspace == start:
         where = ".project-brain/index.compact"
         head = "%s\n(%s, auto-loaded)" % (PREAMBLE, where)
@@ -161,12 +183,14 @@ def main():
         head = "%s\n(%s, auto-loaded: the nearest brain above this folder; paths are relative to it)" % (
             PREAMBLE, where)
         try:
-            view = active_view(workspace, start, _trust.INJECT_BUDGET - _trust.utf16_len(head) - 2)
+            view = active_view(workspace, start, _trust.INJECT_BUDGET - _trust.utf16_len(head) - due_room - 2)
         except Exception:  # the active project is a bonus; never lose the index over it
             view = None
         if view:
             head += "\n\n" + view[0]
             content = view[1]
+    if due:
+        head += "\n\n" + due
     head += "\n\n"
     room = _trust.INJECT_BUDGET - _trust.utf16_len(head)
     body = _trust.cap(_trust.sanitize(content), room, "read %s for the rest" % where)
