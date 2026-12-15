@@ -85,6 +85,13 @@ register_hook "Stop" "brain-nudge" "${DEST}/brain-nudge"
 register_hook "SessionStart" "brain-inject" "${DEST}/brain-inject"
 register_hook "PostToolUse" "brain-autocompact" "${DEST}/brain-autocompact" "Edit|Write|MultiEdit"
 
+# A read-only look at what AI agents already keep on this computer outside the brain (2.10).
+# One line; never blocks the install. PROJECT_BRAIN_NO_SCAN=1 skips it.
+if command -v python3 >/dev/null 2>&1 && [ -z "${PROJECT_BRAIN_NO_SCAN:-}" ]; then
+  echo "  $(python3 -I "${DEST}/brain-leaks" --summary 2>/dev/null || true)"
+fi
+echo "  Codex, Antigravity, Windsurf or another agent here too? Point their memory at the brain:"
+echo "    ${DEST}/brain-agents   (shows the change first; --yes writes it)"
 echo "  Start a Claude Code session and run:  /project-brain  (then 'init')"
 echo "  Already have a brain in a workspace? Brains are loaded only in trusted workspaces (2.4.2+):"
 echo "    review it, then run:  ${DEST}/brain-trust /path/to/workspace"

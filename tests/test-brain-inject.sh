@@ -57,6 +57,8 @@ case "$first" in
   *) bad "trusted: preamble missing (got: $first)" ;;
 esac
 if printf '%s' "$ctx" | grep -q "deploy outside the EU"; then ok "trusted: content injected"; else bad "trusted: content missing"; fi
+if printf '%s' "$ctx" | grep -q "Where to save: durable facts about these projects belong in this brain"; then
+  ok "trusted: where-to-save rule (not the agent's own memory)"; else bad "trusted: where-to-save rule missing"; fi
 mode="$(python3 -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))' "$HOME/.project-brain/trusted.json")"
 if [ "$mode" = "0o600" ]; then ok "trust store is 0600"; else bad "trust store mode $mode"; fi
 

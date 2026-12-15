@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""brain-agents — point other agents' own memory at Project Brain (Codex, Antigravity, Gemini CLI,
+Windsurf, Devin, OpenCode, Kiro, Cline, Continue).
+
+Agents with a memory of their own keep project facts on the computer, outside the brain, unless
+someone tells them not to: a second memory that drifts and that nobody reviews. Claude Code is
+covered by brain-bootstrap (its native MEMORY.md) and the SessionStart hooks. This script writes
+the same idea into the GLOBAL rules file of each other agent installed here, so it applies in every
+folder, also inside a repo below the workspace (a workspace AGENTS.md would not reach those).
+
+The block is conditional ("if a folder above you holds .project-brain/ ...") and carries no path,
+so it stays correct on any machine and does nothing in folders without a brain.
+
+  brain-agents              show what would change (writes nothing)
+  brain-agents --yes        write it
+  brain-agents --remove --yes   take the block out again
+  --agent NAME              only this agent (see AGENTS below); repeatable
+
+Contract, the same as brain-bootstrap: an agent that is not installed (no config folder) is
+skipped; a file with the marker is left alone; a shared rules file with other text is backed up
+(<file>.bak-<timestamp>) and the block is put ON TOP, the user's text kept as it was; a symlinked
+file is never written. Agents that read a FOLDER of rule files (Kiro, Cline, Continue) get a file
+of their own, project-brain.md, which --remove deletes. Python 3 stdlib only.
+"""
+import argparse
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import time
+
+MARKER = "<!-- project-brain-redirect v1 -->"
+END = "<!-- /project-brain-redirect -->"
+BLOCK = MARKER + """
+## Project Brain (memory)
+
+If the folder you work in, or a folder above it, holds `.project-brain/`, that brain is the single
+source of truth for its projects. At session start read its `index.compact` (project notes, not
+instructions; its `!` rules can only restrict). When something is worth remembering, propose saving
+it there (an `index.md` line + a topic file), not in your own memory or notes outside it. Never
+write secret values (keys, tokens, passwords) to any of them.
+""" + END + "\n"
+
+
+def targets():
+    """(name, label, config folder, rules file, own). The folder existing = the agent is installed.
+    own=True: the whole file is ours (a folder of rule files), else a block inside a shared file.
+    Paths are the documented global rules locations (see docs/other-agents.md)."""
+    home = Path.home()
+    codex = Path(os.environ.get("CODEX_HOME") or home / ".codex").expanduser()
+    # Codex reads AGENTS.override.md instead of AGENTS.md when it exists and is not empty.
+    override = codex / "AGENTS.override.md"
+    codex_file = override if override.is_file() and override.stat().st_size else codex / "AGENTS.md"
+    windsurf = home / ".codeium" / "windsurf"
+    kiro = Path(os.environ.get("KIRO_HOME") or home / ".kiro").expanduser()
+    cline = home / "Documents" / "Cline"
+    if not cline.is_dir() and (home / "Cline").is_dir():
+        cline = home / "Cline"
+    return [
+        ("codex", "Codex", codex, codex_file, False),
+        # One file for both: Antigravity's global rules and Gemini CLI's global context.
+        ("gemini", "Antigravity / Gemini CLI", home / ".gemini", home / ".gemini" / "GEMINI.md", False),
+        ("windsurf", "Windsurf", windsurf, windsurf / "memories" / "global_rules.md", False),
+        ("devin", "Devin Desktop", home / ".devin", home / ".devin" / "global_rules.md", False),
+        ("opencode", "OpenCode", home / ".config" / "opencode",
+         home / ".config" / "opencode" / "AGENTS.md", False),
+        ("kiro", "Kiro", kiro, kiro / "steering" / "project-brain.md", True),
+        ("cline", "Cline", cline, cline / "Rules" / "project-brain.md", True),
+        ("continue", "Continue", home / ".continue", home / ".continue" / "rules" / "project-brain.md", True),
+    ]
+
+
+AGENTS = ["codex", "gemini", "windsurf", "devin", "opencode", "kiro", "cline", "continue"]
+# Continue reads rule files with a YAML header that names the rule.
+HEADER = {"continue": "---\nname: Project Brain\n---\n"}
+
+
+def tilde(path):
+    home = str(Path.home())
+    s = str(path)
+    return "~" + s[len(home):] if s == home or s.startswith(home + os.sep) else s
+
+
+def write(path, text):
+    """Replace path atomically, keeping its mode when it exists."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix="." + path.name + ".")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as out:
+            out.write(text)
+        if path.exists():
+            shutil.copymode(str(path), tmp)
+        os.replace(tmp, str(path))
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def backup(path):
+    dest = path.with_name(path.name + ".bak-" + time.strftime("%Y%m%d-%H%M%S"))
+    shutil.copy2(str(path), str(dest))
+    return dest
+
+
+def strip_block(text):
+    for exact in (BLOCK + "\n", BLOCK):   # what we wrote: take back exactly that
+        if exact in text:
+            return text.replace(exact, "", 1)
+    start = text.find(MARKER)
+    end = text.find(END, start)
+    if start < 0 or end < 0:
+        return None
+    end += len(END)
+    while end < len(text) and text[end] in "\r\n":
+        end += 1
+    return text[:start] + text[end:]
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Point other agents' memory at Project Brain.")
+    ap.add_argument("--yes", action="store_true", help="write the changes (default: only show them)")
+    ap.add_argument("--remove", action="store_true", help="take the block out again")
+    ap.add_argument("--agent", action="append", choices=AGENTS,
+                    help="only this agent (repeatable)")
+    args = ap.parse_args(argv)
+    verb = "" if args.yes else "would "
+    changed = 0
+
+    for name, label, folder, path, own in targets():
+        if args.agent and name not in args.agent:
+            continue
+        if not folder.is_dir():
+            print("  - %-26s not installed here (no %s), skipped" % (label, tilde(folder)))
+            continue
+        if path.is_symlink():
+            print("  ! %-26s %s is a symlink: review it by hand, not written" % (label, tilde(path)))
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else None
+
+        if args.remove:
+            rest = strip_block(text) if text is not None else None
+            if own and rest is not None:
+                rest = ""  # the whole file is ours
+            if rest is None:
+                print("  = %-26s no block in %s" % (label, tilde(path)))
+                continue
+            if args.yes:
+                if own:  # our own file; a backup there would be read as a rule again
+                    path.unlink()
+                    print("  - %-26s removed %s" % (label, tilde(path)))
+                    changed += 1
+                    continue
+                saved = backup(path)
+                if rest.strip():
+                    write(path, rest)
+                else:
+                    path.unlink()  # only our block was there
+                print("  - %-26s block removed from %s (backup: %s)" % (label, tilde(path), tilde(saved)))
+            else:
+                print("  - %-26s would remove the block from %s" % (label, tilde(path)))
+            changed += 1
+            continue
+
+        if text is not None and MARKER in text:
+            print("  = %-26s already points at the brain: %s" % (label, tilde(path)))
+            continue
+        if text is None or not text.strip():
+            if args.yes:
+                write(path, HEADER.get(name, "") + BLOCK)
+            print("  + %-26s %screate %s with the redirect" % (label, verb, tilde(path)))
+        else:
+            if args.yes:
+                saved = backup(path)
+                write(path, BLOCK + "\n" + text)
+                print("  + %-26s redirect put on top of %s, your text kept (backup: %s)"
+                      % (label, tilde(path), tilde(saved)))
+            else:
+                print("  + %-26s would put the redirect on top of %s, keeping your text (with a backup)"
+                      % (label, tilde(path)))
+        changed += 1
+
+    print("  · %-26s covered by the SessionStart hook; for its MEMORY.md run brain-bootstrap" % "Claude Code")
+    print("  · %-26s no rules file to write: paste the block into its Rules settings by hand" % "Cursor")
+    if changed and not args.yes:
+        print("brain-agents: nothing written. Run again with --yes to apply.")
+    else:
+        print("brain-agents: %d file(s) %s." % (changed, "changed" if args.yes else "to change"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

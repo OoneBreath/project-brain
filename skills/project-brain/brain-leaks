@@ -1,0 +1,392 @@
+#!/usr/bin/env python3
+"""brain-leaks — what have AI agents stored on this computer outside the brain? Read-only.
+
+Coding agents keep their own memory and rules files next to the brain: Claude Code auto-memory,
+Codex memories, Antigravity / Gemini CLI GEMINI.md, Windsurf memories, global rules of Devin,
+OpenCode, Kiro, Cline and Continue. Facts land there without review, sometimes with a server's
+address, a token or a password from a session on another server. This lists those files and looks
+for secrets in them. It never prints a value: each one is shown masked (first characters + length).
+
+  brain-leaks                   short answer: per agent, how many files and possible secrets
+  brain-leaks --details         where (file:line, kind, masked value) and what to do
+  brain-leaks --summary         one line (what install.sh prints)
+  brain-leaks --workspace DIR   also agent files kept inside projects under DIR (Aider chat
+                                history, Cline memory-bank/)
+  brain-leaks --transcripts     also full session logs (large, slower)
+  brain-leaks --path P          also this file or folder (repeatable): any other tool, or a brain
+  brain-leaks --json            machine-readable
+
+Exit status: 1 if a possible secret was found (high or medium), else 0. Server addresses are
+reported as info and do not change it. Changes nothing anywhere. Python 3 stdlib only.
+"""
+import argparse
+import datetime
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import sys
+
+MAX_BYTES = 4 * 1024 * 1024          # memory and rules files
+MAX_TRANSCRIPT_BYTES = 64 * 1024 * 1024
+MAX_PER_FILE = 12                    # finding lines shown per file with --details
+SKIP_DIRS = {".git", "node_modules", "venv", ".venv", "__pycache__", "dist", "build", "target",
+             ".cache", ".next", "vendor"}
+
+# --- what to look for -------------------------------------------------------------------------
+# (kind, severity, pattern). The whole match is the value, unless the pattern has a group "v".
+HIGH = [
+    ("private key", r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"),
+    ("AWS access key", r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
+    ("GitHub token", r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,})"),
+    ("Anthropic API key", r"\bsk-ant-[A-Za-z0-9_-]{20,}"),
+    ("OpenAI API key", r"\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}"),
+    ("Stripe key", r"\b(?:[sr]k_live_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9]{24,})"),
+    ("Slack token", r"\bxox[abposr]-[A-Za-z0-9-]{10,}"),
+    ("Google API key", r"\bAIza[0-9A-Za-z_-]{35}\b"),
+    ("GitLab token", r"\bglpat-[A-Za-z0-9_-]{20,}"),
+    ("npm token", r"\bnpm_[A-Za-z0-9]{36}\b"),
+    ("Hugging Face token", r"\bhf_[A-Za-z0-9]{30,}\b"),
+    ("JSON Web Token", r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"),
+    ("password in a URL", r"\b[a-z][a-z0-9+.-]{1,20}://[^\s/:@'\"<>]{1,64}:(?P<v>[^\s/@'\"<>]{3,128})@[\w.-]+"),
+]
+MEDIUM = [
+    ("secret assignment",
+     r"(?i)(?<![\w.])(?:password|passwd|pwd|has[lł]o|secret|client[_-]?secret|api[_-]?key|apikey|"
+     r"access[_-]?key|auth[_-]?token|access[_-]?token|token|bearer)[\"']?\s*(?:[:=]|=>)\s*[\"'`]?"
+     r"(?P<v>[^\s\"'`,;<>]{8,})"),
+    ("bearer token", r"(?i)\bauthorization:\s*bearer\s+(?P<v>[A-Za-z0-9._~+/=-]{16,})"),
+]
+COMPILED = [(k, "high", re.compile(p)) for k, p in HIGH] + [(k, "medium", re.compile(p)) for k, p in MEDIUM]
+IPV4 = re.compile(r"(?<![\w.-])((?:\d{1,3}\.){3}\d{1,3})(?![\w-]|\.\d)")
+HARMLESS_IPS = {"1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "149.112.112.112"}
+PLACEHOLDER = re.compile(
+    r"(?i)^(?:[<{\[$%(]|\*|x{3,}|\.\.\.|…|true|false|none|null|nil|undefined|required|optional|"
+    r"redacted|placeholder|changeme|change_me|example|sample|dummy|test|password|secret|token|"
+    r"your[_-]|my[_-]|<)|x{4,}|\*{3,}|\.\.\.|…|example|placeholder|redacted|environ|process\.env|getenv")
+
+
+def is_value(v):
+    """A real-looking secret value, not a placeholder or the NAME of a variable."""
+    v = v.strip("\"'`)]}.")
+    if len(v) < 8 or PLACEHOLDER.search(v):
+        return False
+    if re.fullmatch(r"[A-Z][A-Z0-9_]*", v):          # SOME_ENV_VAR: a name, not a value
+        return False
+    if re.fullmatch(r"[a-z]+(?:[_-][a-z]+)*", v) and len(v) < 20:   # plain words: prose
+        return False
+    if "/" in v and not re.search(r"\d", v):          # a path
+        return False
+    return len(set(v)) > 3
+
+
+def mask(value):
+    v = value.strip()
+    if v.startswith("-----BEGIN"):
+        return "-----BEGIN …PRIVATE KEY-----"
+    shown = 4 if len(v) >= 16 else 2   # a short password keeps more of itself hidden
+    return "%s…(%d chars)" % (v[:shown], len(v))
+
+
+def mask_ip(ip):
+    a, b, _, _ = ip.split(".")
+    return "%s.%s.x.x" % (a, b)
+
+
+def scan_text(lines):
+    """Yield (line_no, kind, severity, masked) for one file; each distinct value once."""
+    seen = set()
+    for no, line in enumerate(lines, 1):
+        spans = []
+        for kind, sev, rx in COMPILED:
+            for m in rx.finditer(line):
+                start, end = m.span()
+                if any(s < end and start < e for s, e in spans):
+                    continue  # already reported by a more specific pattern
+                value = m.group("v") if "v" in rx.groupindex else m.group(0)
+                if sev == "medium" and not is_value(value):
+                    continue
+                spans.append((start, end))
+                key = (kind, value)
+                if key not in seen:
+                    seen.add(key)
+                    yield no, kind, sev, mask(value)
+        for m in IPV4.finditer(line):
+            ip = m.group(1)
+            try:
+                addr = ipaddress.IPv4Address(ip)
+            except ValueError:
+                continue
+            if not addr.is_global or ip in HARMLESS_IPS or any(s <= m.start() < e for s, e in spans):
+                continue
+            key = ("ip", ip)
+            if key not in seen:
+                seen.add(key)
+                yield no, "server address (public IP)", "info", mask_ip(ip)
+
+
+# --- where to look ----------------------------------------------------------------------------
+def glob_rx(pattern):
+    """'**/' = any folders, '*' = anything but '/'. Matched against the path relative to a root."""
+    out = ""
+    i = 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out += "(?:.*/)?"
+            i += 3
+        elif pattern.startswith("**", i):
+            out += ".*"
+            i += 2
+        elif pattern[i] == "*":
+            out += "[^/]*"
+            i += 1
+        else:
+            out += re.escape(pattern[i])
+            i += 1
+    return re.compile(out + r"\Z")
+
+
+def sources(transcripts):
+    """(agent, kind, root, patterns). Only documented locations (see docs/other-agents.md)."""
+    home = Path.home()
+    codex = Path(os.environ.get("CODEX_HOME") or home / ".codex").expanduser()
+    kiro = Path(os.environ.get("KIRO_HOME") or home / ".kiro").expanduser()
+    src = [
+        # memory*/ also catches old copies (memory_backup_*, memory_archive_*) still on disk
+        ("Claude Code", "memory", home / ".claude" / "projects", ["*/memory*/**"]),
+        ("Claude Code", "rules", home / ".claude", ["CLAUDE.md"]),
+        ("Codex", "memory", codex, ["memories/**", "memories_v2/**"]),
+        ("Codex", "rules", codex, ["AGENTS.md", "AGENTS.override.md", "AGENTS.md.bak-*"]),
+        ("Antigravity / Gemini", "rules+memory", home / ".gemini",
+         ["GEMINI.md", "GEMINI.md.bak-*", "AGENTS.md", "config/*.md", "config/rules/**"]),
+        ("Antigravity / Gemini", "memory", home / ".gemini" / "antigravity", ["knowledge/**"]),
+        ("Windsurf", "rules+memory", home / ".codeium" / "windsurf" / "memories", ["**"]),
+        ("Devin Desktop", "rules", home / ".devin", ["global_rules.md", "rules/**"]),
+        ("OpenCode", "rules", home / ".config" / "opencode", ["AGENTS.md"]),
+        ("Kiro", "rules", kiro, ["steering/**"]),
+        ("Cline", "rules", home / "Documents" / "Cline", ["Rules/**"]),
+        ("Cline", "rules", home / "Cline", ["Rules/**"]),
+        ("Continue", "rules", home / ".continue", ["rules/**"]),
+    ]
+    if transcripts:
+        src += [
+            ("Claude Code", "transcripts", home / ".claude" / "projects", ["*/*.jsonl"]),
+            ("Codex", "transcripts", codex, ["sessions/**", "archived_sessions/**", "history.jsonl"]),
+            ("Antigravity / Gemini", "transcripts", home / ".gemini" / "tmp", ["*/chats/**"]),
+        ]
+    return src
+
+
+def walk(root, patterns):
+    """Files under root matching a pattern. Never follows a symlinked folder."""
+    rxs = [glob_rx(p) for p in patterns]
+    if not root.is_dir():
+        return
+    for folder, dirs, files in os.walk(str(root)):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS)
+        for name in sorted(files):
+            full = os.path.join(folder, name)
+            rel = os.path.relpath(full, str(root)).replace(os.sep, "/")
+            if any(rx.match(rel) for rx in rxs):
+                yield Path(full)
+
+
+def in_projects(workspace):
+    """Agent files that live inside projects: Aider chat history, Cline memory-bank/."""
+    for folder, dirs, files in os.walk(str(workspace)):
+        depth = os.path.relpath(folder, str(workspace)).count(os.sep)
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and depth < 4)
+        if os.path.basename(folder) == "memory-bank":
+            for name in sorted(files):
+                yield "Cline", "memory-bank", Path(folder, name)
+        for name in sorted(files):
+            if name in (".aider.chat.history.md", ".aider.input.history"):
+                yield "Aider", "transcripts", Path(folder, name)
+
+
+def read_lines(path, limit):
+    """Lines of a text file, or a reason it was skipped."""
+    try:
+        if path.is_symlink():
+            return None, "symlink"
+        size = path.stat().st_size
+        if size > limit:
+            return None, "too large (%d MB)" % (size // (1024 * 1024))
+        with open(str(path), "rb") as f:
+            data = f.read()
+    except OSError as e:
+        return None, "unreadable (%s)" % e.__class__.__name__
+    if b"\0" in data[:8192]:
+        return None, "binary"
+    return data.decode("utf-8", errors="replace").splitlines(), None
+
+
+def tilde(path):
+    home = str(Path.home())
+    s = str(path)
+    return "~" + s[len(home):] if s == home or s.startswith(home + os.sep) else s
+
+
+# --- run --------------------------------------------------------------------------------------
+def collect(args):
+    files = []   # (agent, kind, path, transcript?)
+    report_missing = []
+    seen = set()
+    installed = []
+    for agent, kind, root, patterns in sources(args.transcripts):
+        if root.is_dir() and agent not in installed:
+            installed.append(agent)
+        for path in walk(root, patterns):
+            if path not in seen:
+                seen.add(path)
+                files.append((agent, kind, path, kind == "transcripts"))
+    for ws in args.workspace or []:
+        for agent, kind, path in in_projects(Path(ws).expanduser().resolve()):
+            if path not in seen:
+                seen.add(path)
+                files.append((agent, kind, path, kind == "transcripts"))
+                if agent not in installed:
+                    installed.append(agent)
+    for p in args.path or []:
+        p = Path(p).expanduser().resolve()
+        if not p.exists():
+            report_missing.append(tilde(p))
+            continue
+        found = [p] if p.is_file() else list(walk(p, ["**"]))
+        for path in found:
+            if path not in seen:
+                seen.add(path)
+                files.append(("Other (--path)", "files", path, False))
+        if found and "Other (--path)" not in installed:
+            installed.append("Other (--path)")
+
+    report = {"agents": {}, "findings": [], "skipped": [{"file": m, "why": "not found"} for m in report_missing]}
+    for agent in installed:
+        report["agents"][agent] = {"files": 0, "newest": None, "high": 0, "medium": 0, "info": 0}
+    for agent, kind, path, transcript in files:
+        lines, why = read_lines(path, MAX_TRANSCRIPT_BYTES if transcript else MAX_BYTES)
+        if lines is None:
+            report["skipped"].append({"file": tilde(path), "why": why})
+            continue
+        a = report["agents"].setdefault(agent, {"files": 0, "newest": None, "high": 0, "medium": 0, "info": 0})
+        a["files"] += 1
+        try:
+            day = datetime.date.fromtimestamp(path.stat().st_mtime).isoformat()
+            a["newest"] = max(a["newest"] or day, day)
+        except OSError:
+            pass
+        for no, what, sev, masked in scan_text(lines):
+            a[sev] += 1
+            report["findings"].append({"agent": agent, "kind": kind, "file": tilde(path), "line": no,
+                                       "what": what, "severity": sev, "masked": masked})
+    return report
+
+
+ADVICE = """What to do (only for what you recognise as real):
+  1. Rotate every real key, token or password listed as high or medium. It sat in a plain file
+     that the agent may have sent to its model provider; deleting it is only half the fix.
+  2. Then delete it from that file (or ask the agent that wrote it to forget it), backups included.
+  3. Stop new copies: brain-agents --yes points the agents' global rules at the brain, and the
+     agent's own memory feature can be turned off in its settings (Codex: [features] memories in
+     ~/.codex/config.toml, off unless set to true).
+  Server addresses are info: fine if you meant them to be there."""
+
+
+def counts(a):
+    secrets = a["high"] + a["medium"]
+    parts = []
+    if secrets:
+        parts.append("%d possible secret%s" % (secrets, "s" if secrets != 1 else ""))
+    if a["info"]:
+        parts.append("%d server address%s" % (a["info"], "es" if a["info"] != 1 else ""))
+    return ", ".join(parts) or "nothing sensitive found"
+
+
+def me():
+    """How to run this script again: its full path when started by path (install.sh), else the name."""
+    arg = sys.argv[0] if sys.argv and sys.argv[0] else "brain-leaks"
+    return tilde(Path(arg).resolve()) if os.sep in arg else "brain-leaks"
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="What AI agents stored on this computer outside the brain.")
+    ap.add_argument("--details", action="store_true", help="file:line, kind and masked value of each finding")
+    ap.add_argument("--summary", action="store_true", help="one line")
+    ap.add_argument("--json", action="store_true", help="machine-readable output")
+    ap.add_argument("--transcripts", action="store_true", help="also full session logs (large)")
+    ap.add_argument("--workspace", action="append", metavar="DIR",
+                    help="also agent files inside projects under DIR (Aider history, Cline memory-bank)")
+    ap.add_argument("--path", action="append", metavar="P", help="also this file or folder")
+    args = ap.parse_args(argv)
+
+    report = collect(args)
+    secrets = sum(a["high"] + a["medium"] for a in report["agents"].values())
+    infos = sum(a["info"] for a in report["agents"].values())
+    with_secrets = len({f["file"] for f in report["findings"] if f["severity"] != "info"})
+    status = 1 if secrets else 0
+
+    if args.json:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        return status
+
+    if args.summary:
+        if not report["agents"]:
+            print("Agent memory outside the brain: none found on this computer.")
+        elif secrets:
+            print("Agent memory outside the brain: %d possible secret%s in %d file%s (%s). "
+                  "Details, values hidden: %s --details"
+                  % (secrets, "s" if secrets != 1 else "", with_secrets, "s" if with_secrets != 1 else "",
+                     ", ".join(n for n, a in report["agents"].items() if a["high"] + a["medium"]), me()))
+        else:
+            total = sum(a["files"] for a in report["agents"].values())
+            print("Agent memory outside the brain: %d file%s, no secrets found%s."
+                  % (total, "s" if total != 1 else "",
+                     " (%d server address%s: %s --details)" % (infos, "es" if infos != 1 else "", me())
+                     if infos else ""))
+        return status
+
+    print("brain-leaks — AI agent memory and rules on this computer, outside the brain (read-only)")
+    if not report["agents"]:
+        print("  No agent memory or rules files found.")
+    for name, a in report["agents"].items():
+        files = "%d file%s" % (a["files"], "s" if a["files"] != 1 else "") if a["files"] else "no files"
+        newest = ", newest %s" % a["newest"] if a["newest"] else ""
+        print("  %-22s %s%s: %s" % (name, files, newest, counts(a) if a["files"] else "-"))
+
+    if args.details and report["findings"]:
+        print("\nWhere (values masked):")
+        shown = {}
+        for f in sorted(report["findings"], key=lambda f: ({"high": 0, "medium": 1, "info": 2}[f["severity"]],
+                                                            f["file"], f["line"])):
+            n = shown[f["file"], f["severity"]] = shown.get((f["file"], f["severity"]), 0) + 1
+            if n <= MAX_PER_FILE:
+                print("  %-6s %s:%d  %s  %s" % (f["severity"].upper(), f["file"], f["line"], f["what"], f["masked"]))
+            elif n == MAX_PER_FILE + 1:
+                print("  %-6s %s  … more in this file (--json lists all)" % (f["severity"].upper(), f["file"]))
+    if args.details and report["skipped"]:
+        print("\nNot read: %s" % "; ".join("%s (%s)" % (s["file"], s["why"]) for s in report["skipped"][:8]))
+
+    print()
+    if secrets:
+        print("Result: %d possible secret%s in %d file%s." % (secrets, "s" if secrets != 1 else "",
+                                                             with_secrets, "s" if with_secrets != 1 else ""))
+        if args.details:
+            print(ADVICE)
+        else:
+            print("Where, with the values hidden, and what to do: %s --details" % me())
+    elif infos:
+        print("Result: no secrets; %d server address%s noted (%s --details)."
+              % (infos, "es" if infos != 1 else "", me()))
+    else:
+        print("Result: nothing sensitive found.")
+    if not args.transcripts:
+        print("Full session logs were not read (add --transcripts).")
+    return status
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)

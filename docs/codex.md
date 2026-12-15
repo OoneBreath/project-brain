@@ -27,7 +27,8 @@ such as `## garden  (Python)`. Add topics using the [format guide](../skills/pro
    and what was last verified. Compare the answer with your index.
 3. For durable workflow instructions, point your workspace AGENTS.md at the
    [save and recall rules](../skills/project-brain/SKILL.md). The installer leaves
-   your instructions and Claude Code settings alone.
+   your instructions and Claude Code settings alone. To stop Codex keeping project facts in
+   its own memory, run `brain-agents --yes` ([other agents' memory](other-agents.md)).
 
 | Event | What happens |
 | --- | --- |

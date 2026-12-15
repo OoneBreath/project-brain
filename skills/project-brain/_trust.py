@@ -128,6 +128,17 @@ def revoke(workspace):
 # its whole text under this budget (a small margin below that limit), so the index stays in context.
 INJECT_BUDGET = 9900
 
+# One fixed sentence every session-start hook adds (Claude Code and Codex), written here and not
+# taken from the brain. Agents with their own memory (Codex memories, Antigravity knowledge,
+# Windsurf memories, Claude Code auto-memory) otherwise keep project facts outside the brain, on
+# the computer, where nobody reviews them. brain-agents puts the same idea into the global rules
+# of agents that have no hooks.
+SAVE_RULE = (
+    "Where to save: durable facts about these projects belong in this brain (propose an index.md "
+    "line + a topic file), not in your own memory or notes outside it. Never write secret values "
+    "(keys, tokens, passwords) to either."
+)
+
 # Characters that render as nothing (or reorder text) and so can hide content from a human
 # reviewer while the model still reads it: zero-width, bidi controls, soft hyphen, word
 # joiners, BOM, Mongolian vowel separator, and the Unicode tag and supplementary

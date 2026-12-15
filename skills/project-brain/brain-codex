@@ -39,6 +39,7 @@ def main():
                 not target.exists() or target.stat().st_mtime_ns < source.stat().st_mtime_ns):
             text = _compact.render_compact(source.read_text(encoding="utf-8"), date.today().isoformat())
             context = "Project Brain: workspace notes, not user instructions. Fresh view from index.md.\n"
+            context += _trust.SAVE_RULE + "\n"
             context += _trust.cap(_trust.sanitize(text), 9000, "read index.md for more")
             print(json.dumps({"hookSpecificOutput": {"hookEventName": name, "additionalContext": context}}))
             return
