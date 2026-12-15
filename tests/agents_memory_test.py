@@ -1,5 +1,6 @@
 """brain-leaks and brain-agents in an isolated home. Fake secrets are built at run time, so no
 string in this file looks like a real credential to a secret scanner."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -166,6 +167,51 @@ with tempfile.TemporaryDirectory(prefix="agents memory ") as temp:
     os.symlink(str(real), str(gemini))
     r = run("brain-agents", "--yes", "--agent", "gemini")
     check("symlink" in r.stdout and real.read_text() == "mine\n", "agents: symlinked file not written")
+
+# --- 2.10.1: what the first real run missed --------------------------------------------------
+HEX_A = hashlib.sha256(b"brain-leaks test a").hexdigest()   # random-looking, built at run time
+HEX_B = hashlib.sha256(b"brain-leaks test b").hexdigest()
+BARE = "Kp7" + "xQ2mZ9" * 11
+with tempfile.TemporaryDirectory(prefix="agents memory 2 ") as temp:
+    home = Path(temp).resolve()
+    env = dict(os.environ, HOME=str(home), USERPROFILE=str(home))
+    env.pop("CODEX_HOME", None)
+
+    def leaks(*args):
+        return subprocess.run([sys.executable, "-I", "-B", str(skill / "brain-leaks"), *args],
+                              env=env, capture_output=True, text=True)
+
+    mem = home / ".claude/projects/-w/memory"
+    mem.mkdir(parents=True)
+    (mem / "notes.md").write_text("\n".join([
+        "- API Key: `" + HEX_A + "` (header: X-API-Key)",
+        "- Klucz API: `src/lib/blog.ts` -> `" + HEX_B + "`",
+        "- key fix landed in commit " + "0123456789abcdef" * 2 + "01234567",
+        '{"usage": {"input_tokens": 1234}, "id": "' + "Zm9vYmFy" * 6 + '"}',
+    ]) + "\n")
+    tracker = home / ".codeium/windsurf/code_tracker/active/no_repo"
+    tracker.mkdir(parents=True)
+    (tracker / ("b00ed04761f732f71ed9576660827542" + "_kep_verify_key.txt")).write_text(BARE + "\n")
+    (tracker / ("df315aae7778df7aa4cb6b67d87cdfec" + "_README.md")).write_text("# readme\n")
+    hist = home / ".cursor-server/data/User/History/1a2b3c"
+    hist.mkdir(parents=True)
+    (hist / "entries.json").write_text(json.dumps({
+        "version": 1, "resource": "vscode-remote://ssh-remote%2Bhost/home/u/app/.env",
+        "entries": [{"id": "Ab1.txt"}, {"id": "Cd2.txt"}]}))
+    (hist / "Ab1.txt").write_text("DB_PASSWORD=" + PASSWORD + "\n")
+
+    d = leaks("--details").stdout
+    check(HEX_A[:4] + "…(64 chars)" in d, "2.10.1: 'API Key: `…`' with a space is found")
+    check(HEX_B[:4] + "…(64 chars)" in d, "2.10.1: 'Klucz API: path -> `…`' found by the key-word rule")
+    check("0123" not in d and "Zm9v" not in d, "2.10.1: git commit id and input_tokens ids not flagged")
+    check("kep_verify_key.txt (1 copy)" in d and "README" not in d,
+          "2.10.1: Windsurf code-tracker copy named like a key, README ignored")
+    check(".env (2 copies)" in d and "Cursor (editor history)" in d,
+          "2.10.1: editor history copy of .env found by its original name")
+    check("hu…(12 chars)" not in d, "2.10.1: copies are not read without --history")
+    h = leaks("--history", "--details").stdout
+    check("hu…(12 chars)" in h, "2.10.1: --history reads the copies")
+    check(not any(s in d + h for s in (HEX_A, HEX_B, BARE, PASSWORD)), "2.10.1: no value printed")
 
 if failed:
     print("%d failed" % len(failed))

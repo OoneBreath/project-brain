@@ -3,6 +3,23 @@
 All notable changes to Project Brain are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses semantic-ish versioning.
 
+## [2.10.1] - 2026-12-15
+
+**brain-leaks: what the first real run missed.** Run on a real server, 2.10.0 found one copy of an
+API key and missed five more, plus a copy of another key that an editor had made world-readable.
+
+### Fixed
+- `API Key: …` written with a space, `klucz` (Polish), and `DB_PASSWORD=…` (a name ending in
+  `_PASSWORD`) are found.
+- A long random string within 60 characters after a key word is found in any layout
+  (`Klucz API: path → \`…\``). Git commit ids, UUIDs and word-like slugs are not. Not applied to
+  session logs, where it was mostly noise.
+
+### Added
+- File copies editors keep: VS Code / Cursor / Windsurf local history (desktop and SSH remote)
+  and Windsurf's code tracker. Their original names are checked by default (`.env`, `*key*`,
+  `*.pem` ...); `--history` reads their content.
+
 ## [2.10.0] - 2026-12-15
 
 **Other agents' memory: one brain, no second copy.** Codex, Antigravity and other agents saved
