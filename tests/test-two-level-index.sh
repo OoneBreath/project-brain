@@ -32,7 +32,7 @@ open(sys.argv[1], "w", encoding="utf-8").write("\n".join(lines))
 PY
 python3 "$SKILL/brain-compact" "$small" >/dev/null
 compact="$(cat "$small/.project-brain/index.compact")"
-if printf '%s\n' "$compact" | grep -q '^  +5 more, oldest 2026-02-01$'; then ok "small: usual map (topics collapse past 15)"; else bad "small: map changed"; fi
+if grep -q '^  +5 more, oldest 2026-02-01$' <<<"$compact"; then ok "small: usual map (topics collapse past 15)"; else bad "small: map changed"; fi
 pi="$small/.project-brain/projects/acme/_index.compact"
 if [ -f "$pi" ] && [ -f "$small/.project-brain/projects/web/_index.compact" ]; then ok "small: a project index per project"; else bad "small: project index missing"; fi
 if [ "$(grep -c '^  t[0-9][0-9] ✓d' "$pi")" = "20" ]; then ok "project index lists every topic"; else bad "project index does not list all 20 topics"; fi
@@ -66,12 +66,12 @@ python3 "$SKILL/brain-compact" "$big" >/dev/null
 bc="$(cat "$big/.project-brain/index.compact")"
 units="$(printf '%s' "$bc" | u16)"
 if [ "$units" -le 9300 ]; then ok "big: map within budget ($units units)"; else bad "big: map over budget ($units units)"; fi
-if printf '%s\n' "$bc" | grep -q '^! never: deploy outside the EU$'; then ok "big: brain-wide rule kept"; else bad "big: brain-wide rule lost"; fi
-if printf '%s\n' "$bc" | grep -q '^P proj05  Python·FastAPI·PostgreSQL  · 25 topics, last 2026-06-25 · !1$'; then
+if grep -q '^! never: deploy outside the EU$' <<<"$bc"; then ok "big: brain-wide rule kept"; else bad "big: brain-wide rule lost"; fi
+if grep -q '^P proj05  Python·FastAPI·PostgreSQL  · 25 topics, last 2026-06-25 · !1$' <<<"$bc"; then
   ok "big: collapsed line with !N"; else bad "big: no collapsed !N line for proj05"; fi
 if grep -q '^  ! never: touch the proj05 production database' "$big/.project-brain/projects/proj05/_index.compact"; then
   ok "big: hidden rule is in the project index"; else bad "big: hidden rule not in the project index"; fi
-if printf '%s\n' "$bc" | grep -q 'escape-rule-stays-inline' && printf '%s\n' "$bc" | grep -q 'rename the odd-name bucket'; then
+if grep -q 'escape-rule-stays-inline' <<<"$bc" && grep -q 'rename the odd-name bucket' <<<"$bc"; then
   ok "big: a project without a project index keeps its rules inline"; else bad "big: rule of an unindexable project hidden"; fi
 if [ ! -e "$big/escape/_index.compact" ] && [ ! -e "$big/.project-brain/escape" ] && [ ! -d "$big/.project-brain/projects/odd name" ]; then
   ok "big: unsafe project names write nothing"; else bad "big: file written for an unsafe name"; fi
@@ -100,10 +100,10 @@ out="$(CLAUDE_PROJECT_DIR="$big/proj42/src" "$SKILL/brain-inject")"
 ctx="$(printf '%s' "$out" | context)"
 units="$(printf '%s' "$ctx" | u16)"
 if [ "$units" -le 9900 ]; then ok "inject: within the hook limit ($units units)"; else bad "inject: over the hook limit ($units units)"; fi
-if printf '%s\n' "$ctx" | grep -A3 '^P proj42  Python·FastAPI·PostgreSQL$' | grep -q '^  ~ .*proj42-next'; then
+if grep -A3 '^P proj42  Python·FastAPI·PostgreSQL$' <<<"$ctx" | grep -q '^  ~ .*proj42-next'; then
   ok "inject: active project in full with its resume"; else bad "inject: active project not expanded"; fi
-if printf '%s\n' "$ctx" | grep -q '^  ! never: touch the proj42 production database'; then ok "inject: active project's rules shown"; else bad "inject: active project's rules hidden"; fi
-if printf '%s\n' "$ctx" | grep -q 'every topic: projects/proj42/_index.compact'; then ok "inject: points at the project index"; else bad "inject: no pointer to the project index"; fi
+if grep -q '^  ! never: touch the proj42 production database' <<<"$ctx"; then ok "inject: active project's rules shown"; else bad "inject: active project's rules hidden"; fi
+if grep -q 'every topic: projects/proj42/_index.compact' <<<"$ctx"; then ok "inject: points at the project index"; else bad "inject: no pointer to the project index"; fi
 
 # 4. stale project indexes are flagged, regenerated, and removed when their project leaves index.md
 printf '# hand-written notes\n' > "$big/.project-brain/projects/proj01/_index.compact"
