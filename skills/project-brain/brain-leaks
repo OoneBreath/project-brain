@@ -13,6 +13,9 @@ for secrets in them. It never prints a value: each one is shown masked (first ch
   brain-leaks --workspace DIR   also agent files kept inside projects under DIR (Aider chat
                                 history, Cline memory-bank/)
   brain-leaks --transcripts     also full session logs (large, slower)
+  brain-leaks --history         also read every file copy editors keep (VS Code / Cursor /
+                                Windsurf local history, Windsurf code tracker); by default only
+                                their names are checked (.env, *key*, *.pem ...)
   brain-leaks --path P          also this file or folder (repeatable): any other tool, or a brain
   brain-leaks --json            machine-readable
 
@@ -23,10 +26,12 @@ import argparse
 import datetime
 import ipaddress
 import json
+import math
 import os
 from pathlib import Path
 import re
 import sys
+import urllib.parse
 
 MAX_BYTES = 4 * 1024 * 1024          # memory and rules files
 MAX_TRANSCRIPT_BYTES = 64 * 1024 * 1024
@@ -53,12 +58,23 @@ HIGH = [
 ]
 MEDIUM = [
     ("secret assignment",
-     r"(?i)(?<![\w.])(?:password|passwd|pwd|has[lł]o|secret|client[_-]?secret|api[_-]?key|apikey|"
+     r"(?i)(?<![A-Za-z0-9.])(?:password|passwd|pwd|has[lł]o|secret|client[_-]?secret|api[_\s-]?key|apikey|klucz(?:[_\s-]?api)?|"
      r"access[_-]?key|auth[_-]?token|access[_-]?token|token|bearer)[\"']?\s*(?:[:=]|=>)\s*[\"'`]?"
      r"(?P<v>[^\s\"'`,;<>]{8,})"),
     ("bearer token", r"(?i)\bauthorization:\s*bearer\s+(?P<v>[A-Za-z0-9._~+/=-]{16,})"),
 ]
 COMPILED = [(k, "high", re.compile(p)) for k, p in HIGH] + [(k, "medium", re.compile(p)) for k, p in MEDIUM]
+# A long random string on a line that talks about a key, token or password, in any layout
+# ("API Key: `…`", "klucz: plik.ts → `…`"). Git commit ids, UUIDs and slugs are left out.
+KEY_WORD = re.compile(r"(?i)(?<![a-z_])(?:api[\s_-]?key|keys?|tokens?|secrets?|passwords?|passwd|"
+                      r"has[lł]o|klucz|credentials?|bearer)(?![a-z_])")
+NEAR = 60  # the string must start within this many characters after the key word
+LONG_RANDOM = re.compile(r"(?<![\w+/=-])[A-Za-z0-9_+/=-]{32,256}(?![\w+/=-])")
+UUID = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
+# Names of files that usually hold a secret: checked on file copies editors keep.
+SECRET_NAME = re.compile(r"(?i)(?:^|[^a-z])(?:api[_-]?keys?|keys?|tokens?|secrets?|passwords?|passwd|"
+                         r"credentials?)(?:[^a-z]|$)|(?:^|\.)env$|^\.env\.|\.(?:pem|p12|pfx|key)$|"
+                         r"^id_(?:rsa|ed25519|ecdsa|dsa)$")
 IPV4 = re.compile(r"(?<![\w.-])((?:\d{1,3}\.){3}\d{1,3})(?![\w-]|\.\d)")
 HARMLESS_IPS = {"1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "149.112.112.112"}
 PLACEHOLDER = re.compile(
@@ -81,6 +97,19 @@ def is_value(v):
     return len(set(v)) > 3
 
 
+def random_looking(v):
+    """A key-like random string, not an id, a hash of a commit or words joined by dashes."""
+    if re.fullmatch(r"[0-9a-f]{40}", v) or UUID.fullmatch(v):
+        return False
+    if not (re.search(r"[A-Za-z]", v) and re.search(r"[0-9]", v)):
+        return False
+    if v.count("-") + v.count("_") > len(v) // 6:
+        return False
+    n = float(len(v))
+    entropy = -sum(v.count(c) / n * math.log2(v.count(c) / n) for c in set(v))
+    return entropy >= 3.3
+
+
 def mask(value):
     v = value.strip()
     if v.startswith("-----BEGIN"):
@@ -94,8 +123,9 @@ def mask_ip(ip):
     return "%s.%s.x.x" % (a, b)
 
 
-def scan_text(lines):
-    """Yield (line_no, kind, severity, masked) for one file; each distinct value once."""
+def scan_text(lines, near=True):
+    """Yield (line_no, kind, severity, masked) for one file; each distinct value once.
+    near=False skips the key-word proximity rule: session logs are JSON full of code and ids."""
     seen = set()
     for no, line in enumerate(lines, 1):
         spans = []
@@ -112,6 +142,18 @@ def scan_text(lines):
                 if key not in seen:
                     seen.add(key)
                     yield no, kind, sev, mask(value)
+        for word in (KEY_WORD.finditer(line) if near else ()):
+            for m in LONG_RANDOM.finditer(line, word.end(), min(len(line), word.end() + NEAR + 256)):
+                start, end = m.span()
+                if start > word.end() + NEAR:
+                    break
+                value = m.group(0)
+                if any(s < end and start < e for s, e in spans) or not random_looking(value):
+                    continue
+                spans.append((start, end))
+                if ("near", value) not in seen:
+                    seen.add(("near", value))
+                    yield no, "long random string next to a key word", "medium", mask(value)
         for m in IPV4.finditer(line):
             ip = m.group(1)
             try:
@@ -147,7 +189,7 @@ def glob_rx(pattern):
     return re.compile(out + r"\Z")
 
 
-def sources(transcripts):
+def sources(transcripts):  # noqa: C901 (a table)
     """(agent, kind, root, patterns). Only documented locations (see docs/other-agents.md)."""
     home = Path.home()
     codex = Path(os.environ.get("CODEX_HOME") or home / ".codex").expanduser()
@@ -169,6 +211,18 @@ def sources(transcripts):
         ("Cline", "rules", home / "Cline", ["Rules/**"]),
         ("Continue", "rules", home / ".continue", ["rules/**"]),
     ]
+    # File copies editors keep. Not memory, but a copy of a secret file ends up here too.
+    # Windsurf's code tracker: seen on disk (not documented). Local history: VS Code's
+    # workbench.localHistory, also in Cursor and Windsurf, desktop and remote (SSH) servers.
+    src.append(("Windsurf (file copies)", "file copies", home / ".codeium" / "windsurf" / "code_tracker", ["**"]))
+    appdata = os.environ.get("APPDATA")
+    for app, folders in (
+            ("VS Code", [".vscode-server/data", ".config/Code", "Library/Application Support/Code"]),
+            ("Cursor", [".cursor-server/data", ".config/Cursor", "Library/Application Support/Cursor"]),
+            ("Windsurf", [".windsurf-server/data", ".config/Windsurf", "Library/Application Support/Windsurf"])):
+        roots = [home / f for f in folders] + ([Path(appdata) / app.replace("VS ", "")] if appdata else [])
+        for root in roots:
+            src.append((app + " (editor history)", "file copies", root / "User" / "History", ["**"]))
     if transcripts:
         src += [
             ("Claude Code", "transcripts", home / ".claude" / "projects", ["*/*.jsonl"]),
@@ -205,6 +259,25 @@ def in_projects(workspace):
                 yield "Aider", "transcripts", Path(folder, name)
 
 
+def copy_name(agent, path, names):
+    """Record a file copy whose ORIGINAL name looks like a secret (.env, *key*, *.pem, id_rsa).
+    Editor history: <folder>/entries.json names the original; Windsurf: <32 hex>_<name>."""
+    if path.name == "entries.json":
+        try:
+            entries = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+            resource = str(entries.get("resource", ""))
+            count = len(entries.get("entries", []))
+        except (OSError, ValueError, AttributeError):
+            return
+        original = urllib.parse.unquote(resource.rstrip("/").rsplit("/", 1)[-1])
+        if original and SECRET_NAME.search(original):
+            names.append((agent, path.parent, original, max(count, 1)))
+    elif agent.startswith("Windsurf (file copies)"):
+        original = re.sub(r"^[0-9a-f]{32}_", "", path.name)
+        if SECRET_NAME.search(original):
+            names.append((agent, path, original, 1))
+
+
 def read_lines(path, limit):
     """Lines of a text file, or a reason it was skipped."""
     try:
@@ -234,10 +307,17 @@ def collect(args):
     report_missing = []
     seen = set()
     installed = []
+    names = []   # (agent, folder or file, original name, copies): file copies named like a secret
+    listed = []  # (agent, path): file copies counted but not read (no --history)
     for agent, kind, root, patterns in sources(args.transcripts):
         if root.is_dir() and agent not in installed:
             installed.append(agent)
         for path in walk(root, patterns):
+            if kind == "file copies":
+                copy_name(agent, path, names)
+                if not args.history:
+                    listed.append((agent, path))  # counted, not read
+                    continue
             if path not in seen:
                 seen.add(path)
                 files.append((agent, kind, path, kind == "transcripts"))
@@ -264,6 +344,20 @@ def collect(args):
     report = {"agents": {}, "findings": [], "skipped": [{"file": m, "why": "not found"} for m in report_missing]}
     for agent in installed:
         report["agents"][agent] = {"files": 0, "newest": None, "high": 0, "medium": 0, "info": 0}
+    for agent, path in listed:
+        a = report["agents"][agent]
+        a["files"] += 1
+        try:
+            day = datetime.date.fromtimestamp(path.stat().st_mtime).isoformat()
+            a["newest"] = max(a["newest"] or day, day)
+        except OSError:
+            pass
+    for agent, where, name, copies in names:
+        a = report["agents"][agent]
+        a["medium"] += 1
+        report["findings"].append({"agent": agent, "kind": "file copies", "file": tilde(where), "line": 0,
+                                   "what": "copy of a file named like a secret", "severity": "medium",
+                                   "masked": "%s (%d cop%s)" % (name, copies, "y" if copies == 1 else "ies")})
     for agent, kind, path, transcript in files:
         lines, why = read_lines(path, MAX_TRANSCRIPT_BYTES if transcript else MAX_BYTES)
         if lines is None:
@@ -276,7 +370,7 @@ def collect(args):
             a["newest"] = max(a["newest"] or day, day)
         except OSError:
             pass
-        for no, what, sev, masked in scan_text(lines):
+        for no, what, sev, masked in scan_text(lines, near=not transcript):
             a[sev] += 1
             report["findings"].append({"agent": agent, "kind": kind, "file": tilde(path), "line": no,
                                        "what": what, "severity": sev, "masked": masked})
@@ -290,6 +384,9 @@ ADVICE = """What to do (only for what you recognise as real):
   3. Stop new copies: brain-agents --yes points the agents' global rules at the brain, and the
      agent's own memory feature can be turned off in its settings (Codex: [features] memories in
      ~/.codex/config.toml, off unless set to true).
+  Editors keep a copy of every file you save (local history, Windsurf code tracker): delete the
+  copy (its folder under User/History) and keep secret files out of it with the editor setting
+  workbench.localHistory.exclude.
   Server addresses are info: fine if you meant them to be there."""
 
 
@@ -315,6 +412,8 @@ def main(argv=None):
     ap.add_argument("--summary", action="store_true", help="one line")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     ap.add_argument("--transcripts", action="store_true", help="also full session logs (large)")
+    ap.add_argument("--history", action="store_true",
+                    help="also read the file copies editors keep (default: only their names)")
     ap.add_argument("--workspace", action="append", metavar="DIR",
                     help="also agent files inside projects under DIR (Aider history, Cline memory-bank)")
     ap.add_argument("--path", action="append", metavar="P", help="also this file or folder")
@@ -361,7 +460,8 @@ def main(argv=None):
                                                             f["file"], f["line"])):
             n = shown[f["file"], f["severity"]] = shown.get((f["file"], f["severity"]), 0) + 1
             if n <= MAX_PER_FILE:
-                print("  %-6s %s:%d  %s  %s" % (f["severity"].upper(), f["file"], f["line"], f["what"], f["masked"]))
+                where = f["file"] + (":%d" % f["line"] if f["line"] else "")
+                print("  %-6s %s  %s  %s" % (f["severity"].upper(), where, f["what"], f["masked"]))
             elif n == MAX_PER_FILE + 1:
                 print("  %-6s %s  … more in this file (--json lists all)" % (f["severity"].upper(), f["file"]))
     if args.details and report["skipped"]:

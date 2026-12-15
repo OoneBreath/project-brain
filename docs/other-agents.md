@@ -28,7 +28,8 @@ Exit status 1 means a possible secret was found. Server addresses are reported a
 | Option | Adds |
 | --- | --- |
 | `--workspace DIR` | agent files kept inside projects under DIR: Aider chat history, Cline `memory-bank/` |
-| `--transcripts` | full session logs of Claude Code, Codex and Gemini CLI (large, slower) |
+| `--transcripts` | full session logs of Claude Code, Codex and Gemini CLI (large, slower; expect some noise, logs hold code and test data) |
+| `--history` | read every file copy editors keep (see below); by default only their names are checked |
 | `--path P` | any file or folder, such as a tool not listed below or your brain itself |
 | `--json` | every finding, machine-readable |
 
@@ -73,5 +74,19 @@ use `--path` and please open an issue.
 | Aider | `.aider.chat.history.md` in each repo (`--workspace`) | — | [config](https://aider.chat/docs/config/aider_conf.html) |
 | Cursor | — | no file: paste the block into its Rules settings | [rules](https://cursor.com/docs/context/rules) |
 
+### File copies editors keep
+
+Not memory, but the same kind of leak: editors save a copy of files you edit, a secret file
+included, and that copy may get looser permissions than the original (seen in practice: a key
+kept `600` was copied as `644`). By default `brain-leaks` checks only the ORIGINAL names of these
+copies (`.env`, `*key*`, `*token*`, `*secret*`, `*.pem`, `id_rsa`, ...), which costs nothing;
+`--history` also reads their content.
+
+| Where | What |
+| --- | --- |
+| `<data>/User/History/` of VS Code, Cursor and Windsurf (desktop: `~/.config/<App>`, `~/Library/Application Support/<App>`, `%APPDATA%\<App>`; SSH remote: `~/.vscode-server/data`, `~/.cursor-server/data`, `~/.windsurf-server/data`) | local history, a copy per save; `entries.json` names the original file. Keep secrets out with the `workbench.localHistory.exclude` setting. |
+| `~/.codeium/windsurf/code_tracker/` | Windsurf's copies of files Cascade worked on (seen on disk, not documented) |
+
 Cloud-side memory (an agent's memory kept on its vendor's servers) cannot be seen from your
-computer. Check it in that product's settings.
+computer. Check it in that product's settings. With Windsurf or Cursor over SSH, the agent's own
+memory and global rules live on the computer running the editor: run both tools there too.
