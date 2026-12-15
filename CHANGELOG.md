@@ -3,6 +3,16 @@
 All notable changes to Project Brain are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses semantic-ish versioning.
 
+## [2.9.0] - 2026-12-15
+
+**Optional OpenAI Codex command hooks.** Share the same Markdown workspace with
+Claude Code. SessionStart loads trusted context, PostToolUse refreshes a stale
+compact map, and Stop warns if the map still needs attention.
+
+- Added a reversible installer with configuration backups and explicit trust.
+- Added workspace boundary tests and a [multi-server guide](docs/codex.md).
+- Existing Claude Code installs and 2.8.x memory files need no changes.
+
 ## [2.8.2] — 2026-12-11
 
 **brain-check: less noise, same signal.** On a real brain (131 topics) the warnings went from 107 to 24
