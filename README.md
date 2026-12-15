@@ -48,6 +48,16 @@ done and verified three days ago, and it tells you and asks, instead of silently
 
 ## Install
 
+### New in 2.10 - other agents' memory
+
+Codex, Antigravity, Windsurf and others keep a memory of their own on your computer, and
+project facts end up there instead of in the brain, sometimes with a server's token. Run
+`brain-leaks` to see what they already hold (read-only, values hidden, one line per agent),
+and `brain-agents --yes` to point their global rules at the brain. Claude Code and Codex
+sessions now start with one line saying where to save. `install.sh` prints the check's result.
+
+[What each agent stores, and where](docs/other-agents.md)
+
 ### New in 2.9 - OpenAI Codex
 
 Start a Codex session in a workspace you used with Claude Code and pick up the
@@ -279,6 +289,9 @@ stricter cross-project isolation.
   small conditional redirect into native `MEMORY.md` ("if this workspace has a `.project-brain/`, that's the
   source of truth") so the two don't compete and double your per-session tokens. It never deletes or
   reorders your existing notes — it backs them up and prepends the redirect.
+- `brain-agents` does the same for other agents (Codex, Antigravity, Gemini CLI, Windsurf, Devin, OpenCode,
+  Kiro, Cline, Continue) through their global rules; a dry run until `--yes`. `brain-leaks` reports, read-only,
+  what those agents already stored outside the brain, secrets masked ([details](docs/other-agents.md)).
 - Optional hooks: `brain-inject` (`SessionStart`) loads `index.compact` before the agent does anything, in
   trusted workspaces only — also from a repo folder below the brain, naming that folder's project; `brain-autocompact` (`PostToolUse`) regenerates it right after `index.md` is
   saved; `brain-nudge` (`Stop`, throttled) reminds you to save when a turn changed files but the brain
@@ -292,6 +305,8 @@ stricter cross-project isolation.
 - **Hard rules (`!`) can only restrict** — never grant permission or skip a confirmation — and `brain-check`
   flags the ones that try.
 - **Never store secret values** in the brain (see below). Details and reporting: [SECURITY.md](SECURITY.md).
+- **Other agents' memory is checked, not trusted.** `brain-leaks` reports secrets that agents stored
+  outside the brain without printing them; `brain-agents` tells those agents to stop.
 
 ## Keeping it private
 

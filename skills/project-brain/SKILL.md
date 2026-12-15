@@ -1,6 +1,6 @@
 ---
 name: project-brain
-version: 2.9.0
+version: 2.10.0
 author: Slawomir Luzny <info@fixflex.co.uk> (https://fixflex.co.uk)
 description: >-
   Persistent, navigable project memory for Claude Code that survives across
@@ -77,6 +77,8 @@ Use when no `.project-brain/` exists, or the user says "set up / init project br
 5. **Defer this workspace's native memory to the brain (optional, non-destructive).** With the user's
    ok, seed a small conditional redirect into this workspace's native `MEMORY.md` so it points at the
    brain instead of duplicating facts. The contract (marker, backup, prepend): `references/init.md`.
+   Other agents on this machine (Codex, Antigravity, Windsurf, …): `brain-agents` (dry run first);
+   what they already stored outside the brain: `brain-leaks` (read-only, values masked).
 6. Tell the user what you created, and that the brain fills in as you work.
 
 **Optional DEEP backfill — only when the user explicitly asks** ("scan the project / populate the

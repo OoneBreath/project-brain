@@ -48,10 +48,12 @@ with tempfile.TemporaryDirectory(prefix="codex test ") as temp:
     hook("PostToolUse")
     assert not target.exists()
     run(skill / "brain-trust", str(root), "--yes")
-    assert "unique-marker" in json.loads(hook("SessionStart"))["hookSpecificOutput"]["additionalContext"]
+    context = json.loads(hook("SessionStart"))["hookSpecificOutput"]["additionalContext"]
+    assert "unique-marker" in context and "Where to save" in context
     assert "systemMessage" in json.loads(hook("Stop"))
     hook("PostToolUse")
     assert target.exists() and not hook("Stop")
+    assert "Where to save" in json.loads(hook("SessionStart"))["hookSpecificOutput"]["additionalContext"]
     source.write_text("# Project Brain\n\n## sample  (changed-marker)\n")
     os.utime(target, (1, 1))
     hook("PostToolUse")

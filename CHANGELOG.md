@@ -3,6 +3,24 @@
 All notable changes to Project Brain are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses semantic-ish versioning.
 
+## [2.10.0] - 2026-12-15
+
+**Other agents' memory: one brain, no second copy.** Codex, Antigravity and other agents saved
+project facts to their own memory unless told by hand not to. Now nobody has to tell them.
+
+### Added
+- `brain-leaks`: a read-only check of what AI agents keep on this computer outside the brain
+  (Claude Code, Codex, Antigravity, Gemini CLI, Windsurf, Devin, OpenCode, Kiro, Cline, Continue,
+  Aider). One line per agent by default; `--details` shows file:line and the kind of secret with
+  its value masked, and what to do. `install.sh` prints its one-line summary.
+- `brain-agents`: writes a short, conditional redirect into the global rules of each agent that
+  is installed. A dry run by default, backups, `--remove` gives the file back exactly.
+- [docs/other-agents.md](docs/other-agents.md): where each agent keeps memory and rules, with links.
+
+### Changed
+- The Claude Code and Codex session-start hooks add one fixed line: durable project facts belong
+  in the brain, not in the agent's own memory, and secret values go nowhere.
+
 ## [2.9.0] - 2026-12-15
 
 **Optional OpenAI Codex command hooks.** Share the same Markdown workspace with

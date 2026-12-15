@@ -20,6 +20,12 @@
    *other* existing projects on the machine, point the user at the on-demand `brain-bootstrap` script
    — it only touches projects you ask it to, never silently.
 
+**Other agents' memory (2.10).** Codex, Antigravity, Gemini CLI, Windsurf and others keep their
+own memory too. `brain-agents` writes the same conditional redirect into the global rules of each
+one installed (dry run unless `--yes`; backup; `--remove`). `brain-leaks` reports, read-only, what
+they already stored outside the brain, secrets masked. Offer both at init when other agents are
+used here; run `brain-agents --yes` only with the user's ok. Details: `docs/other-agents.md`.
+
 **Optional DEEP backfill — only when the user explicitly asks** ("scan the project / populate the
 brain from the codebase"). This pre-fills topic files by reading the project, so it spends real
 tokens once.
