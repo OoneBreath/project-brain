@@ -2,7 +2,7 @@
 
 **Stop re-explaining your projects to the AI every session.**
 
-[![Version](https://img.shields.io/badge/version-2.8.2-blue)](CHANGELOG.md) [![tests](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml/badge.svg)](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Runtime deps](https://img.shields.io/badge/runtime%20deps-zero-success)](#how-it-works) [![Works with](https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Cursor%20%C2%B7%20Windsurf-purple)](#works-across-tools-same-brain-different-agents) [![Security: A — Skills Directory](https://www.skillsdirectory.com/api/skills/oonebreath-project-brain/badge)](https://www.skillsdirectory.com/skills/oonebreath-project-brain)
+[![Version](https://img.shields.io/badge/version-2.9.0-blue)](CHANGELOG.md) [![tests](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml/badge.svg)](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Runtime deps](https://img.shields.io/badge/runtime%20deps-zero-success)](#how-it-works) [![Works with](https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Cursor%20%C2%B7%20Windsurf-purple)](#works-across-tools-same-brain-different-agents) [![Security: A — Skills Directory](https://www.skillsdirectory.com/api/skills/oonebreath-project-brain/badge)](https://www.skillsdirectory.com/skills/oonebreath-project-brain)
 
 Project Brain is a skill that gives your AI agent a small, navigable **map** of your projects — their stack,
 decisions, pitfalls, what's done, what failed, and where you left off — so it stops forgetting, stops mixing
@@ -11,7 +11,7 @@ projects up, and stops re-reading a 1000-line README into context on every singl
 It is **not** a database, a server, or another AI wrapper. It's a convention plus a skill: a
 `.project-brain/` folder of plain Markdown that any file-reading agent navigates through an index, loading
 detail only when it's actually needed. **Zero runtime dependencies** (Python 3 stdlib only). Works across
-tools — **Claude Code · Cursor · Windsurf**, or any file-reading agent.
+tools — **Claude Code · Codex · Cursor · Windsurf**, or any file-reading agent.
 
 ![Project Brain in action — the agent reads the project map, recalls how the cache fix was done, and refuses to silently redo verified work](docs/demo.gif)
 
@@ -48,6 +48,20 @@ done and verified three days ago, and it tells you and asks, instead of silently
 
 ## Install
 
+### New in 2.9 - OpenAI Codex
+
+Start a Codex session in a workspace you used with Claude Code and pick up the
+same project map, decisions and open work. The three optional command hooks
+load trusted context, refresh generated indexes and flag a stale map on exit.
+
+From a permanent, reviewed checkout run `python3 -I install-codex.py` (Windows:
+`python -I install-codex.py`). Review the commands in Codex CLI with `/hooks`.
+Project Brain workspace trust is separate. **No 2.8.x data migration required.**
+
+[Setup, trust, multi-server isolation and uninstall](docs/codex.md)
+
+### Claude Code
+
 ```bash
 git clone https://github.com/OoneBreath/project-brain.git
 cd project-brain
@@ -76,7 +90,7 @@ Then, in a session inside your workspace:
 > one-time deep backfill that reads your docs/code to pre-fill topics; it summarises what's there, it
 > doesn't invent context, so depth varies by how well a repo is documented.
 
-## Latest (2.8) — decisions that check themselves
+## 2.8 — decisions that check themselves
 
 Agents forget, but they also never find out whether their advice worked. Now a decision can say what
 it bets on, and the brain brings it back on the day to measure:
@@ -296,7 +310,7 @@ leaked secret is only half the job; rotating it is the other half.
 Because a brain is just a `.project-brain/` folder of Markdown on disk, it isn't tied to one tool. The same
 brain has been read and written by **Claude Code** and **Windsurf** (state persisted across a restart), and
 read by a **third-party agent over SSH**. Any file-reading agent can use it. The `project-brain` skill
-itself (install, init, hooks) is built for Claude Code, but the underlying convention (the Markdown layout +
+includes Claude Code setup and an optional [Codex hook installer](docs/codex.md), but the underlying convention (the Markdown layout +
 the validator) travels to any file-reading agent. And `brain-export` turns the brain into a single pasteable
 file for assistants with no filesystem at all (claude.ai / Gemini / ChatGPT).
 

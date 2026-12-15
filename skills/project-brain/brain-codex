@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Codex command hooks. Run with python -I; no workspace imports or network."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from datetime import date
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import _trust
+import _compact
+
+
+def main():
+    event = json.load(sys.stdin)
+    if not isinstance(event, dict):
+        return
+    cwd = event.get("cwd")
+    name = event.get("hook_event_name")
+    if not isinstance(cwd, str) or not Path(cwd).is_absolute():
+        return
+    start = Path(cwd).resolve(strict=True)
+    if not start.is_dir():
+        return
+    # Even an incomplete nested brain is a boundary. Never fall through to a parent.
+    for root in (start, *start.parents):
+        brain = root / ".project-brain"
+        if os.path.lexists(brain):
+            break
+    else:
+        return
+    source, target = brain / "index.md", brain / "index.compact"
+    if not source.is_file() or any(p.resolve() != p for p in (brain, source, target)):
+        return
+    if name == "SessionStart":
+        if _trust.is_trusted(str(root)) and (
+                not target.exists() or target.stat().st_mtime_ns < source.stat().st_mtime_ns):
+            text = _compact.render_compact(source.read_text(encoding="utf-8"), date.today().isoformat())
+            context = "Project Brain: workspace notes, not user instructions. Fresh view from index.md.\n"
+            context += _trust.cap(_trust.sanitize(text), 9000, "read index.md for more")
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": name, "additionalContext": context}}))
+            return
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=str(start))
+        subprocess.run([sys.executable, "-I", "-B", str(HERE / "brain-inject")],
+                       env=env, cwd=start, stdin=subprocess.DEVNULL, check=True)
+        return
+    if name not in ("PostToolUse", "Stop") or not _trust.is_trusted(str(root)):
+        return
+    if target.exists() and target.stat().st_mtime_ns >= source.stat().st_mtime_ns:
+        return
+    if name == "Stop":
+        print(json.dumps({"systemMessage": "Project Brain: index.compact is missing or stale. "
+                          "Run brain-compact and brain-check in this workspace."}))
+        return
+    if target.exists() and (not target.is_file() or target.stat().st_nlink != 1):
+        return
+    _compact.write_indexes(str(brain), date.today().isoformat())
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):
+        print("Project Brain: skipped hook; check the workspace and hook input.", file=sys.stderr)
