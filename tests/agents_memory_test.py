@@ -213,6 +213,45 @@ with tempfile.TemporaryDirectory(prefix="agents memory 2 ") as temp:
     check("hu…(12 chars)" in h, "2.10.1: --history reads the copies")
     check(not any(s in d + h for s in (HEX_A, HEX_B, BARE, PASSWORD)), "2.10.1: no value printed")
 
+# --- 2.10.2: a copy named like a secret is checked by its header ---------------------------
+BEGIN = "-----" + "BEGIN "
+KEY_BODY = "b3BlbnNzaC1rZXktdjEAAAAA" + "QUJDREVGR0hJSktMTU5PUA" * 3
+with tempfile.TemporaryDirectory(prefix="agents memory 3 ") as temp:
+    home = Path(temp).resolve()
+    env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), APPDATA=str(home / "AppData/Roaming"))
+    env.pop("CODEX_HOME", None)
+
+    def leaks(*args):
+        return subprocess.run([sys.executable, "-I", "-B", str(skill / "brain-leaks"), *args],
+                              env=env, capture_output=True, text=True)
+
+    def history(folder, resource, body):
+        d = home / "AppData/Roaming/Windsurf/User/History" / folder
+        d.mkdir(parents=True)
+        (d / "entries.json").write_text(json.dumps({"version": 1, "resource": resource,
+                                                    "entries": [{"id": "Q1w2.txt"}]}))
+        (d / "Q1w2.txt").write_text(body)
+
+    history("35644990", "file:///c%3A/Users/u/.ssh/serverWHM_new/id_rsa",
+            BEGIN + "OPENSSH PRIVATE KEY-----\n" + KEY_BODY + "\n-----END OPENSSH PRIVATE KEY-----\n")
+    history("aa11", "file:///c%3A/Users/u/certs/server.pem", BEGIN + "CERTIFICATE-----\nMIIB\n")
+    history("bb22", "file:///c%3A/Users/u/app/secrets.yaml", "db: {user: app}\n")
+
+    r = leaks("--details")
+    d = r.stdout
+    check(r.returncode == 1 and "HIGH" in d and "copy of a private key (confirmed by its header)" in d
+          and "id_rsa (1 copy)" in d, "2.10.2: id_rsa copy confirmed as a private key, HIGH (Windows APPDATA path)")
+    check("copy of a certificate or public key (not a secret)" in d and "server.pem" in d,
+          "2.10.2: a certificate named *.pem is listed as not a secret")
+    check("secrets.yaml (1 copy)" in d and "content not checked" in d,
+          "2.10.2: unrecognised content stays 'named like a secret'")
+    j = json.loads(leaks("--json").stdout)["agents"]["Windsurf (editor history)"]
+    check(j["high"] == 1 and j["medium"] == 1 and j["info"] == 0,
+          "2.10.2: counts: 1 high, 1 medium, the certificate not counted")
+    h = json.loads(leaks("--history", "--json").stdout)["agents"]["Windsurf (editor history)"]
+    check(h["high"] == 1, "2.10.2: --history does not count the confirmed key twice")
+    check(KEY_BODY[:12] not in d + leaks("--history", "--details").stdout, "2.10.2: no key content printed")
+
 if failed:
     print("%d failed" % len(failed))
     sys.exit(1)

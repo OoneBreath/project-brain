@@ -3,6 +3,18 @@
 All notable changes to Project Brain are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses semantic-ish versioning.
 
+## [2.10.2] - 2026-12-16
+
+**brain-leaks: a key copy is confirmed, not guessed.** On Windows, 2.10.1 found a copy named
+`id_rsa` in Windsurf's local history but could only say "named like a secret"; the agent then
+had to open it by hand to learn it was a real private SSH key.
+
+### Changed
+- For a file copy named like a secret, the first 4 KB of its copies are checked for a key header,
+  never printed: a private key (PEM, OpenSSH, PuTTY) is **high**, "confirmed by its header"; a
+  certificate or public key is listed as not a secret and not counted; anything else stays
+  "named like a secret (content not checked)". With `--history` a confirmed key is not counted twice.
+
 ## [2.10.1] - 2026-12-15
 
 **brain-leaks: what the first real run missed.** Run on a real server, 2.10.0 found one copy of an
