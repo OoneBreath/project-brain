@@ -37,8 +37,15 @@ CHARS_PER_TOKEN = 4  # rough: stdlib has no real tokenizer, so token figures are
 # Best-effort infra redaction, applied to the whole document unless --include-infra. Order matters:
 # secrets and structured tokens before the generic catch-alls.
 REDACTIONS = [
-    (re.compile(r'(?i)([\w-]*(?:password|passwd|secret|api[_-]?key|access[_-]?key|token|bearer|'
-                r'authoriz\w*)[\w-]*\s*[:=]\s*)"?\S+'), r'\1[redacted]'),
+    # Key may be quoted (JSON: "password": "...") and the value may be a quoted
+    # string with spaces, or an auth scheme plus its credential
+    # (Authorization: Bearer <token>) — redact the whole value, not just its
+    # first word, or the credential itself survives into the export.
+    (re.compile(r'(?i)(["\']?[\w-]*(?:password|passwd|secret|api[_-]?key|access[_-]?key|token|bearer|'
+                r'authoriz\w*)[\w-]*["\']?\s*[:=]\s*)'
+                r'(?:"[^"\n]*"|\'[^\'\n]*\'|(?:bearer|basic|token)\s+(?:"[^"\n]*"|\'[^\'\n]*\'|\S+)|\S+)'),
+     r'\1[redacted]'),
+    (re.compile(r'(?i)\b(bearer\s+)\S+'), r'\1[redacted]'),
     (re.compile(r'\bAKIA[0-9A-Z]{12,}\b'), '[redacted-key]'),
     # emails / ssh targets before [host], or the domain half gets rewritten first
     (re.compile(r'\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b'), '[user@host]'),
