@@ -78,9 +78,12 @@ use `--path` and please open an issue.
 
 Not memory, but the same kind of leak: editors save a copy of files you edit, a secret file
 included, and that copy may get looser permissions than the original (seen in practice: a key
-kept `600` was copied as `644`). By default `brain-leaks` checks only the ORIGINAL names of these
-copies (`.env`, `*key*`, `*token*`, `*secret*`, `*.pem`, `id_rsa`, ...), which costs nothing;
-`--history` also reads their content.
+kept `600` was copied as `644`; a private SSH key whose original was long deleted still sat in
+Windsurf's history). By default `brain-leaks` checks the ORIGINAL names of these copies (`.env`,
+`*key*`, `*token*`, `*secret*`, `*.pem`, `id_rsa`, ...). For a name that matches, it reads the
+first 4 KB of the copies, only to recognise a header: a private key is reported as **high**
+("confirmed by its header"), a certificate or public key as not a secret. Nothing read is
+printed. `--history` reads the content of every copy.
 
 | Where | What |
 | --- | --- |

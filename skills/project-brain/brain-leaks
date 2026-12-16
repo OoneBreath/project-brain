@@ -15,7 +15,8 @@ for secrets in them. It never prints a value: each one is shown masked (first ch
   brain-leaks --transcripts     also full session logs (large, slower)
   brain-leaks --history         also read every file copy editors keep (VS Code / Cursor /
                                 Windsurf local history, Windsurf code tracker); by default only
-                                their names are checked (.env, *key*, *.pem ...)
+                                their names are checked (.env, *key*, *.pem ...), and for those
+                                the first 4 KB, only to recognise a private key header
   brain-leaks --path P          also this file or folder (repeatable): any other tool, or a brain
   brain-leaks --json            machine-readable
 
@@ -259,6 +260,33 @@ def in_projects(workspace):
                 yield "Aider", "transcripts", Path(folder, name)
 
 
+PRIVATE_HEADER = re.compile(rb"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----|PuTTY-User-Key-File-")
+PUBLIC_HEADER = re.compile(rb"-----BEGIN (?:CERTIFICATE|PUBLIC KEY|RSA PUBLIC KEY|X509 CRL|CERTIFICATE REQUEST)-----|"
+                           rb"(?:^|\n)(?:ssh-(?:rsa|ed25519|dss)|ecdsa-sha2-[a-z0-9]+) AAAA")
+HEADER_BYTES = 4096    # read at most this much of a copy, only to recognise a key header
+HEADER_COPIES = 20     # and at most this many copies per original file
+
+
+def copy_kind(copies):
+    """What the copies of a file named like a secret really hold, from their first bytes only.
+    'private' (a private key header), 'public' (a certificate or public key: not a secret) or
+    None (not recognised: the name is all we know). Nothing read here is ever printed."""
+    public = False
+    for path in copies[:HEADER_COPIES]:
+        try:
+            if path.is_symlink() or not path.is_file():
+                continue
+            with open(str(path), "rb") as f:
+                head = f.read(HEADER_BYTES)
+        except OSError:
+            continue
+        if PRIVATE_HEADER.search(head):
+            return "private"
+        if PUBLIC_HEADER.search(head):
+            public = True
+    return "public" if public else None
+
+
 def copy_name(agent, path, names):
     """Record a file copy whose ORIGINAL name looks like a secret (.env, *key*, *.pem, id_rsa).
     Editor history: <folder>/entries.json names the original; Windsurf: <32 hex>_<name>."""
@@ -271,11 +299,12 @@ def copy_name(agent, path, names):
             return
         original = urllib.parse.unquote(resource.rstrip("/").rsplit("/", 1)[-1])
         if original and SECRET_NAME.search(original):
-            names.append((agent, path.parent, original, max(count, 1)))
+            copies = sorted(p for p in path.parent.iterdir() if p.name != "entries.json")
+            names.append((agent, path.parent, original, max(count, 1), copy_kind(copies), copies))
     elif agent.startswith("Windsurf (file copies)"):
         original = re.sub(r"^[0-9a-f]{32}_", "", path.name)
         if SECRET_NAME.search(original):
-            names.append((agent, path, original, 1))
+            names.append((agent, path, original, 1, copy_kind([path]), [path]))
 
 
 def read_lines(path, limit):
@@ -352,11 +381,19 @@ def collect(args):
             a["newest"] = max(a["newest"] or day, day)
         except OSError:
             pass
-    for agent, where, name, copies in names:
+    confirmed = set()   # copies already reported as a private key: not counted again with --history
+    for agent, where, name, copies, kind, paths in names:
         a = report["agents"][agent]
-        a["medium"] += 1
+        what, sev = {
+            "private": ("copy of a private key (confirmed by its header)", "high"),
+            "public": ("copy of a certificate or public key (not a secret)", "info"),
+        }.get(kind, ("copy of a file named like a secret (content not checked)", "medium"))
+        if kind == "private":
+            confirmed.update(paths)
+        if sev != "info":  # a certificate is listed in --details, not counted as an address or a secret
+            a[sev] += 1
         report["findings"].append({"agent": agent, "kind": "file copies", "file": tilde(where), "line": 0,
-                                   "what": "copy of a file named like a secret", "severity": "medium",
+                                   "what": what, "severity": sev,
                                    "masked": "%s (%d cop%s)" % (name, copies, "y" if copies == 1 else "ies")})
     for agent, kind, path, transcript in files:
         lines, why = read_lines(path, MAX_TRANSCRIPT_BYTES if transcript else MAX_BYTES)
@@ -371,6 +408,8 @@ def collect(args):
         except OSError:
             pass
         for no, what, sev, masked in scan_text(lines, near=not transcript):
+            if what == "private key" and path in confirmed:
+                continue
             a[sev] += 1
             report["findings"].append({"agent": agent, "kind": kind, "file": tilde(path), "line": no,
                                        "what": what, "severity": sev, "masked": masked})
