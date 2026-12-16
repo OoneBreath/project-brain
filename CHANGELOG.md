@@ -3,6 +3,15 @@
 All notable changes to Project Brain are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses semantic-ish versioning.
 
+## [2.10.3] - 2026-12-16
+
+### Fixed
+- `brain-export` redaction no longer leaves the credential itself behind when a secret is
+  written as JSON (`"password": "..."`), as a quoted value with spaces
+  (`password="two words"`), or after an auth scheme (`Authorization: Bearer ...`).
+  Previously only the first word after `key:`/`key=` was redacted, so those values reached
+  the export intact. Covered by `tests/test-brain-export-redact.sh`.
+
 ## [2.10.2] - 2026-12-16
 
 **brain-leaks: a key copy is confirmed, not guessed.** On Windows, 2.10.1 found a copy named
