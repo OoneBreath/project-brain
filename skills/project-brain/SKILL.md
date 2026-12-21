@@ -1,6 +1,6 @@
 ---
 name: project-brain
-version: 2.10.3
+version: 2.10.4
 author: Slawomir Luzny <info@fixflex.co.uk> (https://fixflex.co.uk)
 description: >-
   Persistent, navigable project memory for Claude Code that survives across
@@ -48,7 +48,8 @@ for a skill install; `[workspace]` is the folder holding `.project-brain/` (that
 If the brain exists, **read its index first** — it is small by design and tells you what each
 project is, its stack, and what has already been done. Prefer `.project-brain/index.compact`
 (a token-cheap, generated view); if it is missing or older than `index.md`, read `index.md`
-instead — they carry the same information, so the fallback never loses anything. A project shown
+instead — it holds the same map, so the fallback never loses anything (the compact also leaves out
+what a project already finished: see recall below). A project shown
 on one line (`· N topics, last <date>`, maybe `· !N`) was collapsed to keep the map small: its topics,
 resume and hard rules are in `projects/<name>/_index.compact` — read that **before** you recall or
 change anything in that project (`!N` = N hard rules you can only see there). Drill into a
@@ -86,6 +87,9 @@ brain from the codebase"): it reads the project once and costs real tokens. Proc
 
 ### Mode: recall — "how did we do X" / "did we already do X"
 1. Read **only** the index (`index.compact`, or `index.md` if the compact is missing or older).
+   The compact map keeps only `next` and `blocker` from a project's resume line; it drops `done`.
+   For "what have we already done?" on a project, also read **that project's section** in
+   `index.md` (its `> resume … · done:` line and topic lines). Read only that section, not the whole file.
 2. Find the matching project + topic line; note its `[status · date · vN]`.
 3. Read **only** that one topic file for detail. Do not read sibling topic files.
 4. If the user is asking to redo something already marked `✓ done` or `✓ verified`,

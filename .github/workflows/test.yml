@@ -25,3 +25,19 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Syntax of every script + every tests/test-*.sh (stdlib only, no dependencies)
         run: bash tests/run-all.sh
+  windows:
+    # The bash suite does not run on Windows; this job runs what a Windows user actually executes:
+    # the Codex installer and its hooks through cmd.exe, from a checkout and with a Python
+    # interpreter that both sit in folders with spaces in their names, then --remove.
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Codex install, hooks and removal (paths with spaces)
+        run: python -I tests/codex_test.py

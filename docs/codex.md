@@ -61,3 +61,12 @@ merges the three command groups into CODEX_HOME/hooks.json (default ~/.codex),
 backs up an existing file before changing it and skips identical definitions.
 Run `python3 -I install-codex.py --remove` with the same interpreter and checkout
 before moving either. Restart Codex. Removal preserves other hooks and memory.
+
+## Windows
+
+Codex runs a hook on Windows with `cmd.exe /C "<command>"` unless you set another hook shell.
+The installer quotes the interpreter and script paths for that, so a checkout under
+`C:\Users\Jan Kowalski\` or Python under `C:\Program Files\` works. CI runs the installer,
+all three hooks and `--remove` on Windows from folders with spaces in their names.
+If you configured PowerShell as the hook shell, a quoted path needs `& ` in front of it: edit
+the three commands in hooks.json, or add a `commandWindows` with that form.

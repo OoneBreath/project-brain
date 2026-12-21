@@ -65,3 +65,36 @@ with tempfile.TemporaryDirectory(prefix="codex test ") as temp:
     assert "changed-marker" in hook("SessionStart", root)
     run(installer, "--remove")
     assert json.loads(config.read_text()) == existing
+
+    # Spaces everywhere a Windows user meets them: the checkout ("C:\Users\Jan Kowalski\...") and the
+    # interpreter ("C:\Program Files\Python\python.exe"). Codex runs a hook with `cmd.exe /C "<command>"`
+    # on Windows and `$SHELL -lc <command>` elsewhere; subprocess(shell=True) does the same, so the
+    # quoting written by the installer is what gets tested.
+    import shutil
+    spaced = home / "Project Brain checkout"
+    shutil.copytree(skill, spaced / "skills/project-brain",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copy2(installer, spaced / "install-codex.py")
+    venv = home / "Python with space"
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True,
+                   capture_output=True)
+    python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    before = config.read_text()
+    subprocess.run([str(python), "-I", "-B", str(spaced / "install-codex.py")], env=env,
+                   check=True, capture_output=True)
+    hooks = json.loads(config.read_text())["hooks"]
+    command = hooks["SessionStart"][-1]["hooks"][0]["command"]
+    assert "Project Brain checkout" in command and "Python with space" in command, command
+    assert len(hooks["SessionStart"]) == 2 and len(hooks["Stop"]) == 1, hooks
+    source.write_text("# Project Brain\n\n## sample  (spaced-marker)\n")
+    os.utime(target, (1, 1))
+    hook("PostToolUse", root)  # root: nested/ now holds its own (untrusted) brain
+    assert "spaced-marker" in target.read_text(encoding="utf-8")
+    assert "spaced-marker" in json.loads(hook("SessionStart", root))["hookSpecificOutput"]["additionalContext"]
+    assert not hook("Stop", root)
+    subprocess.run([str(python), "-I", "-B", str(spaced / "install-codex.py"), "--remove"], env=env,
+                   check=True, capture_output=True)
+    assert json.loads(config.read_text()) == json.loads(before)
+    run(installer, "--remove")
+    assert json.loads(config.read_text()) == existing
+print("codex_test: PASS (including a checkout and an interpreter in folders with spaces)")
