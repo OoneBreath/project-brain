@@ -2,7 +2,7 @@
 
 **Stop re-explaining your projects to the AI every session.**
 
-[![Version](https://img.shields.io/badge/version-2.9.0-blue)](CHANGELOG.md) [![tests](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml/badge.svg)](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Runtime deps](https://img.shields.io/badge/runtime%20deps-zero-success)](#how-it-works) [![Works with](https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Cursor%20%C2%B7%20Windsurf-purple)](#works-across-tools-same-brain-different-agents) [![Security: A — Skills Directory](https://www.skillsdirectory.com/api/skills/oonebreath-project-brain/badge)](https://www.skillsdirectory.com/skills/oonebreath-project-brain)
+[![Version](https://img.shields.io/badge/version-2.10.3-blue)](CHANGELOG.md) [![tests](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml/badge.svg)](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Runtime deps](https://img.shields.io/badge/runtime%20deps-zero-success)](#how-it-works) [![Works with](https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Cursor%20%C2%B7%20Windsurf-purple)](#works-across-tools-same-brain-different-agents) [![Security: A — Skills Directory](https://www.skillsdirectory.com/api/skills/oonebreath-project-brain/badge)](https://www.skillsdirectory.com/skills/oonebreath-project-brain)
 
 Project Brain is a skill that gives your AI agent a small, navigable **map** of your projects — their stack,
 decisions, pitfalls, what's done, what failed, and where you left off — so it stops forgetting, stops mixing
@@ -231,7 +231,8 @@ The misses are read first next time — the brain learns which bets didn't pay o
 - delta-load — reload only what changed since last time.
 
 **8. Export for other tools.** `brain-export` bundles the brain into one pasteable file for claude.ai /
-Gemini / ChatGPT, with infra (IPs, ports, paths, hosts, secrets) **redacted by default**. ---
+Gemini / ChatGPT, with infra (IPs, ports, paths, hosts, secrets) **redacted by default**. Redaction
+is best-effort, so read the file before you share it. ---
 
 ## How is this different from native Session Memory / ClaudeMem?
 
@@ -282,7 +283,7 @@ stricter cross-project isolation.
 - `brain-check` validates it (see above); `brain-find QUERY [path] [--body]` searches by tag or keyword —
   `tags:` frontmatter, filename, and project/topic/person fields; `--body` extends to full file text.
 - `brain-export` bundles the brain into one pasteable file for another assistant — infra redacted by
-  default.
+  default; read the file before you share it (redaction is best-effort).
 - `brain-trust [workspace]` lets the auto-loader use a brain on this machine: it shows the brain's hard
   rules and size first; `--revoke`, `--list`.
 - `brain-bootstrap` points Claude Code's own per-project memory at the brain, non-destructively: it seeds a
