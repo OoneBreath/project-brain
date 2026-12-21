@@ -8,7 +8,8 @@ without a filesystem.
 
 SAFE BY DEFAULT: infra details that should not land in an external chat — IPs, ports, absolute
 paths, hostnames, and secret-looking values — are redacted. Pass --include-infra to keep them
-(only when you trust where this is going). Redaction is best-effort heuristics; skim the result.
+(only when you trust where this is going). Redaction is best-effort heuristics: read the result
+before you share it. Every run says so on stderr.
 
 Token budgeting (--max-tokens N) keeps the most important parts: the map first, then HOT detail,
 then the projects you named — truncating the tail to fit. Token counts are approximate (stdlib has
@@ -33,6 +34,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _compact  # noqa: E402
 
 CHARS_PER_TOKEN = 4  # rough: stdlib has no real tokenizer, so token figures are approximate
+REVIEW_NOTE = ("⚠ Read the export yourself before you paste or share it. Redaction is best-effort: a secret "
+               "written in an unusual way can still get through.")
 
 # Best-effort infra redaction, applied to the whole document unless --include-infra. Order matters:
 # secrets and structured tokens before the generic catch-alls.
@@ -45,7 +48,10 @@ REDACTIONS = [
                 r'authoriz\w*)[\w-]*["\']?\s*[:=]\s*)'
                 r'(?:"[^"\n]*"|\'[^\'\n]*\'|(?:bearer|basic|token)\s+(?:"[^"\n]*"|\'[^\'\n]*\'|\S+)|\S+)'),
      r'\1[redacted]'),
-    (re.compile(r'(?i)\b(bearer\s+)\S+'), r'\1[redacted]'),
+    # A bare "Bearer <token>" with no header name. Only a token-like value: it has a digit,
+    # or is 20+ characters, so prose such as "bearer of bad news" stays as written.
+    (re.compile(r'(?i)\b(bearer\s+)(?:(?=[\w.~+/=-]*\d)[\w.~+/=-]{8,}|[\w.~+/=-]{20,})'),
+     r'\1[redacted]'),
     (re.compile(r'\bAKIA[0-9A-Z]{12,}\b'), '[redacted-key]'),
     # emails / ssh targets before [host], or the domain half gets rewritten first
     (re.compile(r'\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b'), '[user@host]'),
@@ -192,6 +198,7 @@ def main():
     approx = len(text) // CHARS_PER_TOKEN
     if to_stdout:
         sys.stdout.write(text)
+        print(REVIEW_NOTE, file=sys.stderr)
         return 0
     out_path = os.path.join(brain, "context-export.md")
     with open(out_path, "w", encoding="utf-8") as fh:
@@ -199,6 +206,7 @@ def main():
     print(f"✓ wrote {out_path} ({len(text)} B, ~{approx} tokens, "
           f"{len(ordered) - omitted}/{len(ordered)} project(s)"
           f"{', infra REDACTED' if not include_infra else ', infra INCLUDED'})")
+    print(REVIEW_NOTE, file=sys.stderr)
     return 0
 
 

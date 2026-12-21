@@ -3,14 +3,22 @@
 All notable changes to Project Brain are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses semantic-ish versioning.
 
-## [2.10.3] - 2026-12-16
+## [2.10.3] - 2026-12-21
+
+**brain-export: fewer secrets slip through, and every run says to read the file.**
 
 ### Fixed
 - `brain-export` redaction no longer leaves the credential itself behind when a secret is
   written as JSON (`"password": "..."`), as a quoted value with spaces
   (`password="two words"`), or after an auth scheme (`Authorization: Bearer ...`).
   Previously only the first word after `key:`/`key=` was redacted, so those values reached
-  the export intact. Covered by `tests/test-brain-export-redact.sh`.
+  the export intact. A bare `Bearer <token>` is redacted too, but only a token-like value
+  (it has a digit or is 20+ characters), so "the bearer of bad news" stays as written.
+  Covered by `tests/test-brain-export-redact.sh`. Reported and fixed in #24 — thank you.
+
+### Changed
+- Every `brain-export` run prints a reminder on stderr: read the export before you paste or
+  share it, because redaction is best-effort. The README and `references/export.md` say the same.
 
 ## [2.10.2] - 2026-12-16
 
