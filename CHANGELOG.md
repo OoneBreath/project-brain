@@ -3,6 +3,25 @@
 All notable changes to Project Brain are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses semantic-ish versioning.
 
+## [2.10.4] - 2026-12-21
+
+**Recall finds what was done, and Codex on Windows is tested in CI.**
+
+### Fixed
+- The compact map keeps only `next` and `blocker` from a project's resume line; it drops `done` to
+  stay small. Asked "what have we already done?", an agent read only the map and missed it. SKILL.md,
+  the CLAUDE.md snippet and `references/compact-and-tiers.md` now say to read that project's section
+  in `index.md` for this question. The map is unchanged.
+
+### Added
+- A Windows CI job (Python 3.9 and 3.12) runs the Codex installer, all three hooks through `cmd.exe`
+  and `--remove`, from a checkout and with an interpreter that both sit in folders with spaces in
+  their names. `tests/codex_test.py` does the same on Linux and macOS.
+- `docs/codex.md`: a Windows section (how Codex runs a hook there, and what to change if you set
+  PowerShell as the hook shell).
+- `tests/test-version-consistency.sh`: plugin.json, SKILL.md, the README badge and the newest
+  CHANGELOG entry must name the same version. The badge had stayed at 2.9.0 since 2.9.0.
+
 ## [2.10.3] - 2026-12-21
 
 **brain-export: fewer secrets slip through, and every run says to read the file.**

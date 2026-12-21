@@ -14,7 +14,10 @@ a real multi-project brain). It is what you read at session start; the markdown 
 - **Regeneration is deterministic and free:** `brain-compact` is plain Python (stdlib), no LLM call,
   zero tokens. Run it after any `save`, or wire it into a hook.
 - **Reading:** prefer `index.compact`; if it is missing or older than `index.md`, read `index.md`
-  — same information, so the fallback never loses anything (older brains with no compact still work).
+  — the same map, so the fallback never loses anything (older brains with no compact still work).
+  One difference on purpose: a resume line in the compact keeps only `next` and `blocker`. To answer
+  "what have we already done?", read that project's section in `index.md` (or its
+  `projects/<name>/_index.compact`, which keeps `done`). The map stays small for every session.
 - **Format:** a self-describing legend block on top, then `P <name>  <stack·tags>` per project and
   one line per topic `<topic> <status> <date> <vN>`. Status codes: `✓v` verified · `✓d` done ·
   `⚠` in-progress · `✗` failed · `⨯` superseded. The pointer `projects/<name>/<topic>.md` is implied
