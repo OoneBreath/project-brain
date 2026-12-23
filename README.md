@@ -2,7 +2,7 @@
 
 **Stop re-explaining your projects to the AI every session.**
 
-[![Version](https://img.shields.io/badge/version-2.10.4-blue)](CHANGELOG.md) [![tests](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml/badge.svg)](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Runtime deps](https://img.shields.io/badge/runtime%20deps-zero-success)](#how-it-works) [![Works with](https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Cursor%20%C2%B7%20Windsurf-purple)](#works-across-tools-same-brain-different-agents) [![Security: A — Skills Directory](https://www.skillsdirectory.com/api/skills/oonebreath-project-brain/badge)](https://www.skillsdirectory.com/skills/oonebreath-project-brain)
+[![Version](https://img.shields.io/badge/version-2.10.5-blue)](CHANGELOG.md) [![tests](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml/badge.svg)](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Runtime deps](https://img.shields.io/badge/runtime%20deps-zero-success)](#how-it-works) [![Works with](https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Cursor%20%C2%B7%20Windsurf-purple)](#works-across-tools-same-brain-different-agents) [![Security: A — Skills Directory](https://www.skillsdirectory.com/api/skills/oonebreath-project-brain/badge)](https://www.skillsdirectory.com/skills/oonebreath-project-brain)
 
 Project Brain is a skill that gives your AI agent a small, navigable **map** of your projects — their stack,
 decisions, pitfalls, what's done, what failed, and where you left off — so it stops forgetting, stops mixing
@@ -257,6 +257,10 @@ They're complementary: auto-memory is a frictionless journal; Project Brain is t
 portable map you actually trust to plan against.
 
 ## The validator
+
+Use forward slashes in index links on every platform, including Windows
+(e.g. `projects/demo/setup.md`). As of 2.10.5, `brain-check` converts Windows paths to this format
+before checking links. If your index already uses forward slashes, just update and rerun the check.
 
 A bundled `brain-check` (zero-dependency Python) keeps the map honest: pointers resolve to real files,
 frontmatter is well-formed, index ↔ topic status stay in sync, a topic isn't filed under the wrong project
