@@ -41,3 +41,5 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Codex install, hooks and removal (paths with spaces)
         run: python -I tests/codex_test.py
+      - name: Validate index links on Windows
+        run: python -I tests/check_paths_test.py

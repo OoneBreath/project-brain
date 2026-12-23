@@ -3,6 +3,18 @@
 All notable changes to Project Brain are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses semantic-ish versioning.
 
+## [2.10.5] - 2026-12-23
+
+### Fixed
+- On Windows, `brain-check` now matches native file paths to slash-separated index links.
+  Linked topics no longer trigger false orphan warnings. Unlinked topics still trigger a warning.
+- A linked project topic with missing or malformed frontmatter now produces one error per link
+  instead of a second error when scanning the project directory.
+
+### Tests
+- Exercise linked, unlinked, missing and malformed topics in a workspace with spaces on
+  Windows, Linux and macOS.
+
 ## [2.10.4] - 2026-12-21
 
 **Recall finds what was done, and Codex on Windows is tested in CI.**

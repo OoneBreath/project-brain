@@ -766,14 +766,15 @@ def main():
                 if name.startswith("_"):
                     continue  # session logs / archives (_session.md, _*.cold.md) — not topics
                 full = os.path.join(root, name)
-                rel = os.path.relpath(full, brain)
+                rel = os.path.relpath(full, brain).replace(os.sep, "/")
                 folder = os.path.basename(os.path.dirname(full))
                 per_project[folder] = per_project.get(folder, 0) + 1
 
                 text = read_text(full)
                 fm = parse_frontmatter(text)
                 if fm is None:
-                    errors.append(f"{rel}: missing/broken frontmatter (--- block)")
+                    if rel not in linked:  # linked topics already checked above
+                        errors.append(f"{rel}: missing/broken frontmatter (--- block)")
                     continue
 
                 missing = REQUIRED_KEYS - set(fm)
