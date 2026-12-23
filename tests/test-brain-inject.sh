@@ -59,6 +59,21 @@ esac
 if printf '%s' "$ctx" | grep -q "deploy outside the EU"; then ok "trusted: content injected"; else bad "trusted: content missing"; fi
 if printf '%s' "$ctx" | grep -q "Where to save: durable facts about these projects belong in this brain"; then
   ok "trusted: where-to-save rule (not the agent's own memory)"; else bad "trusted: where-to-save rule missing"; fi
+if printf '%s' "$ctx" | grep -q "Recall: this map leaves out finished work"; then
+  ok "trusted: recall rule (done work is in index.md)"; else bad "trusted: recall rule missing"; fi
+# a map that fills its whole budget still fits after the preamble, uncut
+if python3 -B - "$SKILL" <<'PY'
+import sys
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+loader = SourceFileLoader("brain_inject", sys.argv[1] + "/brain-inject")
+m = module_from_spec(spec_from_loader("brain_inject", loader))
+loader.exec_module(m)
+head = "%s\n(.project-brain/index.compact, auto-loaded)\n\n" % m.PREAMBLE
+used = m._trust.utf16_len(head) + m._compact.COMPACT_BUDGET
+sys.exit(0 if used <= m._trust.INJECT_BUDGET else 1)
+PY
+then ok "budget: a full map fits after the preamble"; else bad "budget: a full map would be cut by the preamble"; fi
 mode="$(python3 -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))' "$HOME/.project-brain/trusted.json")"
 if [ "$mode" = "0o600" ]; then ok "trust store is 0600"; else bad "trust store mode $mode"; fi
 

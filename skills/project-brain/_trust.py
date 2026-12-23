@@ -139,6 +139,13 @@ SAVE_RULE = (
     "(keys, tokens, passwords) to either."
 )
 
+# Also added by every session-start hook: the map drops `done:` from resume lines, and an agent that
+# only got the map from a hook (Codex, above all) has not read SKILL.md, where this rule also lives.
+RECALL_RULE = (
+    "Recall: this map leaves out finished work. Asked what was already done on a project, first read "
+    "that project's section in .project-brain/index.md (its `done:` line and topic lines)."
+)
+
 # Characters that render as nothing (or reorder text) and so can hide content from a human
 # reviewer while the model still reads it: zero-width, bidi controls, soft hyphen, word
 # joiners, BOM, Mongolian vowel separator, and the Unicode tag and supplementary

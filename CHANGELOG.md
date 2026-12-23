@@ -3,6 +3,23 @@
 All notable changes to Project Brain are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses semantic-ish versioning.
 
+## [2.10.6] - 2026-12-23
+
+**"What have we already done?" works from the hook alone.**
+
+### Fixed
+- 2.10.4 put the recall rule (the map drops `done`; read the project's section in `index.md`) in
+  SKILL.md and the CLAUDE.md snippet. An agent that gets the map only from a session-start hook,
+  such as Codex, never saw it. `brain-inject` and `brain-codex` now add the rule next to the map.
+
+### Changed
+- The compact map's size budget is 9,000 characters instead of 9,300, so a full map plus the longer
+  preamble still fits under the hook limit uncut. Only brains near the limit render differently.
+
+### Thanks
+- Lucas Mateo Tabares Franco ([@iglm](https://github.com/iglm)) found and fixed the `brain-export`
+  redaction gaps released in 2.10.3 (#24). That entry thanked the author without a name; now it has one.
+
 ## [2.10.5] - 2026-12-23
 
 ### Fixed
@@ -45,7 +62,8 @@ All notable changes to Project Brain are documented here. Format loosely follows
   Previously only the first word after `key:`/`key=` was redacted, so those values reached
   the export intact. A bare `Bearer <token>` is redacted too, but only a token-like value
   (it has a digit or is 20+ characters), so "the bearer of bad news" stays as written.
-  Covered by `tests/test-brain-export-redact.sh`. Reported and fixed in #24 — thank you.
+  Covered by `tests/test-brain-export-redact.sh`. Reported and fixed by Lucas Mateo
+  Tabares Franco ([@iglm](https://github.com/iglm)) in #24 — thank you.
 
 ### Changed
 - Every `brain-export` run prints a reminder on stderr: read the export before you paste or

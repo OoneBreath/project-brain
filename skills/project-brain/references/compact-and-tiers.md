@@ -81,7 +81,7 @@ every topic in full, and it's deterministic (a given `index.md` always collapses
 Tiers bound the compact by **counts** (3 HOT, 15 projects, 15 topics). A big brain can still outgrow
 what a session can load at start: Claude Code keeps at most 10,000 characters of a hook's context, and
 `brain-inject` cuts what doesn't fit. So the compact also has a **size budget** (`COMPACT_BUDGET`,
-9,300 UTF-16 units), and every project has its own generated index one level down:
+9,000 UTF-16 units), and every project has its own generated index one level down:
 
 - **`projects/<name>/_index.compact`** — one per project, written by `brain-compact` (and the
   `brain-autocompact` hook, and `brain-check --fix`): the project's header, its hard rules, its latest
