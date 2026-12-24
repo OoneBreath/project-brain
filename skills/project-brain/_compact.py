@@ -49,7 +49,7 @@ DRIFT_RE = re.compile(r"\bdrift\s+(\d{4}-\d{2}-\d{2})")
 # _trust.INJECT_BUDGET (9,900 UTF-16 units, below Claude Code's 10,000-character hook limit) and adds a
 # short preamble, so the map itself gets this much. Over it, the map renders less detail (levels below)
 # instead of being cut; the detail of a collapsed project is in its own generated project index.
-COMPACT_BUDGET = 9300
+COMPACT_BUDGET = 9000
 PROJECT_INDEX = "_index.compact"   # projects/<name>/_index.compact — generated, one per project
 PROJECT_INDEX_HEAD = "# Project Brain — project index"
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")

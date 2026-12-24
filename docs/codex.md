@@ -32,7 +32,7 @@ such as `## garden  (Python)`. Add topics using the [format guide](../skills/pro
 
 | Event | What happens |
 | --- | --- |
-| SessionStart | Reads the nearest trusted map. If compact is missing or older than index.md, renders a bounded view in memory. |
+| SessionStart | Reads the nearest trusted map. If compact is missing or older than index.md, renders a bounded view in memory. Adds where to save, and to read index.md for what is already done. |
 | PostToolUse | Checks timestamps and regenerates stale or missing compact indexes from the Markdown source. |
 | Stop | Reports a stale or missing compact index if one remains. It does not detect unsaved decisions. |
 

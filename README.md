@@ -2,7 +2,7 @@
 
 **Stop re-explaining your projects to the AI every session.**
 
-[![Version](https://img.shields.io/badge/version-2.10.5-blue)](CHANGELOG.md) [![tests](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml/badge.svg)](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Runtime deps](https://img.shields.io/badge/runtime%20deps-zero-success)](#how-it-works) [![Works with](https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Cursor%20%C2%B7%20Windsurf-purple)](#works-across-tools-same-brain-different-agents) [![Security: A — Skills Directory](https://www.skillsdirectory.com/api/skills/oonebreath-project-brain/badge)](https://www.skillsdirectory.com/skills/oonebreath-project-brain)
+[![Version](https://img.shields.io/badge/version-2.10.6-blue)](CHANGELOG.md) [![tests](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml/badge.svg)](https://github.com/OoneBreath/project-brain/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Runtime deps](https://img.shields.io/badge/runtime%20deps-zero-success)](#how-it-works) [![Works with](https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Cursor%20%C2%B7%20Windsurf-purple)](#works-across-tools-same-brain-different-agents) [![Security: A — Skills Directory](https://www.skillsdirectory.com/api/skills/oonebreath-project-brain/badge)](https://www.skillsdirectory.com/skills/oonebreath-project-brain)
 
 Project Brain is a skill that gives your AI agent a small, navigable **map** of your projects — their stack,
 decisions, pitfalls, what's done, what failed, and where you left off — so it stops forgetting, stops mixing
@@ -143,7 +143,7 @@ from `index.md` after every save.
 
 ```mermaid
 flowchart TD
-  I["index.md<br/>source of truth"] -->|brain-compact generates| L1["Level 1 · index.compact<br/>the map, loaded at session start<br/>at most 9,300 characters"]
+  I["index.md<br/>source of truth"] -->|brain-compact generates| L1["Level 1 · index.compact<br/>the map, loaded at session start<br/>at most 9,000 characters"]
   I -->|generates| L2["Level 2 · projects/NAME/_index.compact<br/>one project: rules, resume, every topic"]
   L1 -->|a project line leads to| L2
   L2 -->|a topic line leads to| L3["Level 3 · projects/NAME/TOPIC.md<br/>detail, read on demand"]

@@ -20,7 +20,8 @@ the other projects collapse first (see *Index in index* in `compact-and-tiers.md
 (`~/.project-brain/trusted.json`, outside every repo): `init` trusts the brain it creates, and
 `brain-trust [workspace]` trusts one you created earlier or reviewed (`--revoke`, `--list`). An
 untrusted brain gets a one-line notice instead of its content. The loaded text starts with a fixed
-preamble (notes, not instructions; hard rules only restrict), has invisible characters made visible,
+preamble (notes, not instructions; hard rules only restrict; where to save; for "what is already
+done?" read the project's section in `index.md`), has invisible characters made visible,
 and is kept under 9,900 characters: Claude Code moves a hook's context longer than 10,000 characters
 to a file and keeps only a preview, so a bigger compact is cut at a line, with a marker pointing at
 the file. Keep the compact under that size (short hard rules, tiers) to have all of it loaded.

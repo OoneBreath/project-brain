@@ -65,7 +65,7 @@ PY
 python3 "$SKILL/brain-compact" "$big" >/dev/null
 bc="$(cat "$big/.project-brain/index.compact")"
 units="$(printf '%s' "$bc" | u16)"
-if [ "$units" -le 9300 ]; then ok "big: map within budget ($units units)"; else bad "big: map over budget ($units units)"; fi
+if [ "$units" -le 9000 ]; then ok "big: map within budget ($units units)"; else bad "big: map over budget ($units units)"; fi
 if grep -q '^! never: deploy outside the EU$' <<<"$bc"; then ok "big: brain-wide rule kept"; else bad "big: brain-wide rule lost"; fi
 if grep -q '^P proj05  Python·FastAPI·PostgreSQL  · 25 topics, last 2026-06-25 · !1$' <<<"$bc"; then
   ok "big: collapsed line with !N"; else bad "big: no collapsed !N line for proj05"; fi
