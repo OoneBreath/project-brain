@@ -168,7 +168,7 @@ def find_tech(text):
     found = {}
     for group, toks in TECH_GROUPS.items():
         for tok in toks:
-            if re.search(r"(?<![a-z0-9])" + re.escape(tok) + r"(?![a-z0-9])", low):
+            if tok in low and re.search(r"(?<![a-z0-9])" + re.escape(tok) + r"(?![a-z0-9])", low):
                 found.setdefault(group, set()).add(TECH_CANON.get(tok, tok))
     return found
 
@@ -805,7 +805,7 @@ def main():
                     for other in project_names:
                         if other in (folder, file_proj) or len(other) < 4 or other in declared:
                             continue
-                        if re.search(r"\b" + re.escape(other) + r"\b", text):
+                        if other in text and re.search(r"\b" + re.escape(other) + r"\b", text):
                             warnings.append(
                                 f"{rel}: mentions other project '{other}' — confirm it belongs here, "
                                 f"or add it to `cross_refs:`"

@@ -52,3 +52,21 @@ and its `project:`/`topic:`/`person:` fields — cheap and low-noise, no file bo
 to also search full file text when a tag guess doesn't land. Groups results by project, showing each
 match's status, version, and tags — good for "where did we write anything about Stripe?" without
 guessing which topic file it landed in.
+
+## Ask — brain-ask
+For a question in words, when you want the answer and not the file:
+```
+python3 ~/.claude/skills/project-brain/brain-ask "why did we drop Redis" [-b workspace] [-p project] [-c characters]
+python3 ~/.claude/skills/project-brain/brain-ask --brief acme/scheduler
+```
+Prints the best passages (a paragraph or a list item each) with file, line, heading and the topic's status, about 3,000
+characters in all; `-c` changes that. Without `-b` it takes the nearest `.project-brain` from the current folder upwards.
+`--brief` shows one topic in short: its start, its newest entry, warnings and decisions, and all headings.
+
+- **Ranking:** BM25 over words without accents, matched by their beginning, so most endings don't matter. It needs
+  languages that put spaces between words.
+- **Two languages in one brain:** `.project-brain/synonyms.txt`, one group per line (`faktura invoice`), lets words find each other.
+- **The cache:** which words stand in which passage is kept in `~/.cache/project-brain` (`XDG_CACHE_HOME` is respected),
+  one SQLite file per brain, readable only by you. It holds word beginnings and line numbers, no text. Changed files
+  are read again before every answer. Delete it whenever you like; `--no-cache` neither reads nor writes it, and a
+  cache that is damaged or can't be written is not needed for an answer.
