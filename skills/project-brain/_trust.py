@@ -160,6 +160,10 @@ def _is_invisible(code):
     return code in _INVISIBLE or 0xE0000 <= code <= 0xE007F or 0xE0100 <= code <= 0xE01EF
 
 
+_INVISIBLE_RE = re.compile(
+    "[%s\U000E0000-\U000E007F\U000E0100-\U000E01EF]" % "".join(map(chr, sorted(_INVISIBLE))))
+
+
 def _emoji_like(ch):
     code = ord(ch)
     return code >= 0x1F000 or 0x2600 <= code <= 0x27BF or code in (0xFE0F, 0x20E3)
@@ -194,7 +198,7 @@ def sanitize(text):
 
 def hidden_positions(text):
     """[(column, codepoint)] of invisible characters in one line (or any text)."""
-    return [(i, ord(ch)) for i, ch in enumerate(text) if _hidden_at(text, i)]
+    return [(m.start(), ord(m.group())) for m in _INVISIBLE_RE.finditer(text) if _hidden_at(text, m.start())]
 
 
 def hidden_count(text):

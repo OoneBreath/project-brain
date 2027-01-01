@@ -3,6 +3,21 @@
 All notable changes to Project Brain are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses semantic-ish versioning.
 
+## [2.11.0] - 2027-01-01
+
+**Ask a question, read a few passages. Fast also in a very large brain.**
+
+### Added
+- `brain-ask "question"` prints the passages that answer, with file, line and status, in about 3,000 characters,
+  instead of whole files. `--brief project/topic` shortens one topic. Standard library only.
+- It keeps a list of words outside the brain, in `~/.cache/project-brain`, and brings it up to date before every answer.
+  The `.md` files stay the only source. Measured on copies of a real brain: 96 files 0.37 s → 0.08 s, 4,800 files
+  17 s → 0.4 s (26 s once, to build the list). 300 random questions gave the same answers as without it.
+- Optional `.project-brain/synonyms.txt` for notes in two languages.
+
+### Changed
+- `brain-check` is faster, with the same findings: 5.9 s → 1.5 s with 960 files, `--strict` 28 s → 2 s.
+
 ## [2.10.6] - 2026-12-23
 
 **"What have we already done?" works from the hook alone.**

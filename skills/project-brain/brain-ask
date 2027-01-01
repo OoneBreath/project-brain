@@ -1,0 +1,377 @@
+#!/usr/bin/env python3
+"""brain-ask — the few paragraphs that answer a question, instead of whole files.
+
+  brain-ask "double posts in the scheduler"        best passages, at most about 3000 characters
+  brain-ask --brief acme/scheduler                 one topic in short: state, newest entry, warnings, decisions
+  options: -b PATH (workspace or brain; default: the nearest one upwards)   -p PROJECT (only there)
+           -c CHARS (budget)   --no-cache (read everything again, write nothing)
+
+The .md files stay the only source, and every passage shown is read from them. To avoid reading the whole brain for
+each question, a list of which words stand in which passage is kept outside the brain, in the user's cache folder
+(~/.cache/project-brain). It holds word beginnings and line numbers, no text. Files that changed are read again before
+every answer, so it cannot go stale, and it may be deleted at any time.
+
+Standard library only. Passages are ranked with BM25; words match by their beginning, without accents.
+Optional: .project-brain/synonyms.txt, one group of words per line, that should find each other (for notes in two languages).
+"""
+import argparse
+import hashlib
+import math
+import os
+import re
+import sqlite3
+import sys
+import unicodedata
+from array import array
+from collections import Counter
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+try:
+    from _trust import sanitize          # shows invisible characters as <U+XXXX>
+except ImportError:                      # a copy of this one file, outside the skill
+    def sanitize(text):
+        return text
+
+MAX_PASSAGE = 700
+STOP = set("i w z na do o od po za dla jak co czy to jest sie nie ze ma byl byla bylo sa ktory ktora gdzie kiedy jaki jaka "
+           "the a an of to in is for and on how what where when why with was do does we our".split())
+WARN = re.compile(r"⚠|pułapk|uwaga|nigdy|never|decyzj|next:|blocker|otwarte|nie wolno|lekcj|gotcha|root cause|przyczyna", re.I)
+
+
+def fold(s):
+    s = s.lower().replace("ł", "l")
+    return "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c))
+
+
+def words(s):
+    """Endings change (plurals, cases), so a long word counts by its beginning."""
+    return [w if w.isdigit() else w[:max(4, len(w) - 3)] if len(w) > 5 else w[:4]
+            for w in re.findall(r"[^\W_]{2,}", fold(s)) if w not in STOP]
+
+
+def frontmatter(lines):
+    if not lines or lines[0].strip() != "---":
+        return {}, 0
+    for i, line in enumerate(lines[1:], 1):
+        if line.strip() == "---":
+            return dict((k.strip(), v.strip()) for k, _, v in (x.partition(":") for x in lines[1:i]) if v), i + 1
+    return {}, 0
+
+
+def passages(text):
+    """(line number, heading, text): a paragraph or one list item; a long one is split between sentences."""
+    lines = text.splitlines()
+    _, i = frontmatter(lines)
+    head, buf, start, code = "", [], 0, False
+
+    def flush():
+        text = " ".join(x.strip() for x in buf).strip()
+        buf.clear()
+        while len(text) > MAX_PASSAGE:
+            cut = max(text.rfind(s, 200, MAX_PASSAGE) for s in (". ", "; ", ") ", ", "))
+            cut = cut + 1 if cut > 0 else MAX_PASSAGE
+            yield start, head, text[:cut].strip()
+            text = text[cut:].strip()
+        if text:
+            yield start, head, text
+
+    for n in range(i, len(lines)):
+        line = lines[n]
+        if line.lstrip().startswith("```"):
+            code = not code
+        if not code and re.match(r"#{1,6} ", line):
+            yield from flush()
+            head = line.lstrip("# ").strip()
+        elif not line.strip() and not code:
+            yield from flush()
+        else:
+            if not code and re.match(r"(\s{0,3}[-*>!]|\s{0,3}\d+\.) ?", line) and not line.startswith("**"):
+                yield from flush()
+            if not buf:
+                start = n + 1
+            buf.append(line)
+    yield from flush()
+
+
+def find_brain(arg):
+    """The brain in `arg`, or the nearest one from here upwards; next to its own brain when the script lives in one."""
+    if arg:
+        p = Path(arg).expanduser().resolve()
+        for c in (p / ".project-brain", p):
+            if (c / "index.md").is_file():
+                return c
+        sys.exit(f"brain-ask: no .project-brain in {arg}")
+    here = Path.cwd().resolve()
+    for c in (Path(__file__).resolve().parent.parent, *(d / ".project-brain" for d in (here, *here.parents)), here):
+        if (c / "index.md").is_file():
+            return c
+    sys.exit("brain-ask: no .project-brain here or above (use -b PATH)")
+
+
+def synonyms(brain):
+    try:
+        lines = (brain / "synonyms.txt").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    return [words(x) for x in lines if x.strip() and not x.startswith("#")]
+
+
+def files(brain):
+    """{relative path with slashes: what its timestamp and size say}"""
+    found = {}
+    for top, dirs, names in os.walk(brain):
+        rel = os.path.relpath(top, brain)
+        if rel == ".":
+            rel = ""
+            dirs[:] = [d for d in dirs if d not in ("_artifacts", ".git")]
+        for name in names:
+            if name.endswith(".md") and name != "BACKUP_HABIT.md":
+                try:
+                    st = os.stat(os.path.join(top, name))
+                except OSError:          # a dangling link, or deleted a moment ago
+                    continue
+                found[f"{rel}/{name}".replace(os.sep, "/").lstrip("/")] = f"{st.st_mtime_ns} {st.st_ctime_ns} {st.st_size}"
+    return found
+
+
+# --- the word list -----------------------------------------------------------------------------
+# file: one row per .md file; post: for a word and a file, the passages it stands in, as pairs
+# (passage number, 2 x how often in the text + 1 if in the heading). A changed file gets a new number; rows of the old
+# number are ignored and cleared out when there are many of them.
+
+def cache_path(brain):
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return Path(base) / "project-brain" / (hashlib.sha256(str(brain).encode()).hexdigest()[:16] + ".db")
+
+
+def connect(path):
+    if path != ":memory:":
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
+    db = sqlite3.connect(str(path), timeout=5, isolation_level=None)
+    version = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()       # other rules for words: start again
+    db.execute("begin immediate" if path == ":memory:" or not ready(db, version) else "begin")
+    if not ready(db, version):
+        for t in ("meta", "file", "post"):
+            db.execute(f"drop table if exists {t}")
+        db.execute("create table meta (version text)")
+        db.execute("insert into meta values (?)", (version,))
+        db.execute("create table file (id integer primary key autoincrement, path text unique, stamp text, name text,"
+                   " status text, n integer, total integer, size blob, line blob)")
+        db.execute("create table post (word text, file integer, at blob, primary key (word, file)) without rowid")
+    return db
+
+
+def ready(db, version):
+    try:
+        return db.execute("select version from meta").fetchone() == (version,)
+    except sqlite3.OperationalError as e:
+        if "no such table" in str(e):
+            return False
+        raise
+
+
+def read_file(brain, rel):
+    return (brain / rel).read_text(encoding="utf-8", errors="replace")
+
+
+def refresh(db, brain):
+    """Bring the list up to date with the files; returns how many were read."""
+    now = files(brain)
+    old = dict(db.execute("select path, stamp from file"))
+    gone = [p for p in old if p not in now]
+    new = sorted(p for p in now if old.get(p) != now[p])
+    if not gone and not new:
+        return 0
+    if not db.in_transaction:
+        db.execute("begin immediate")
+    db.executemany("delete from file where path = ?", [(p,) for p in gone + new])
+    rows = []
+    for rel in new:
+        try:
+            text = read_file(brain, rel)
+        except OSError:
+            continue
+        fm, _ = frontmatter(text.splitlines())
+        parts = rel[:-3].split("/")
+        name = words(f"{parts[1] if len(parts) > 2 else ''} {parts[-1]} {fm.get('tags', '')}".replace("-", " "))
+        post, size, line = {}, array("I"), array("I")
+        for i, (no, head, body) in enumerate(passages(text)):
+            count, heads = Counter(words(body)), set(words(head))
+            size.append(sum(count.values()))
+            line.append(no)
+            for w in count.keys() | heads:
+                post.setdefault(w, array("I")).extend((i, 2 * count[w] + (w in heads)))
+        fid = db.execute("insert into file (path, stamp, name, status, n, total, size, line) values (?,?,?,?,?,?,?,?)",
+                         (rel, now[rel], " ".join(name), fm.get("status"), len(size), sum(size), size.tobytes(),
+                          line.tobytes())).lastrowid
+        rows += [(w, fid, a.tobytes()) for w, a in post.items()]
+        if len(rows) > 200000:
+            db.executemany("insert into post values (?,?,?)", sorted(rows))
+            rows = []
+    db.executemany("insert into post values (?,?,?)", sorted(rows))
+    top, live = db.execute("select coalesce(max(id), 0), count(*) from file").fetchone()
+    low = db.execute("select coalesce(min(id), 1) from file").fetchone()[0]
+    if top - low + 1 > 2 * live + 200 or low > 2 * live + 200:       # many rows of earlier versions
+        db.execute("delete from post where file not in (select id from file)")
+    return len(new)
+
+
+def open_list(brain, cache=True):
+    """The up-to-date list. When the cache can't be used (read-only home, locked, damaged), the same in memory."""
+    if cache:
+        path = cache_path(brain)
+        for _ in range(2):
+            db = None
+            try:
+                db = connect(path)
+                refresh(db, brain)
+                db.execute("commit")
+                return db
+            except sqlite3.OperationalError:        # locked, read-only or a full disk
+                break
+            except sqlite3.DatabaseError:           # damaged: start again once
+                try:
+                    db and db.close()
+                    path.unlink()
+                except OSError:
+                    break
+            except OSError:
+                break
+    db = connect(":memory:")
+    refresh(db, brain)
+    db.execute("commit")
+    return db
+
+
+def blob(data):
+    a = array("I")
+    a.frombytes(data)
+    return a
+
+
+def ask(brain, question, project, budget, cache=True):
+    want = list(dict.fromkeys(words(question)))
+    groups = synonyms(brain)
+    twin = {w: {x for t in groups if w in t for x in t} - {w} for w in want}
+    db = open_list(brain, cache)
+    meta = {}
+    for fid, rel, name, status, n, total in db.execute("select id, path, name, status, n, total from file"):
+        parts = rel.split("/")
+        if n and (not project or (len(parts) > 2 and parts[1] == project)):
+            meta[fid] = (rel, set(name.split()), status, n, total)
+    n = sum(m[3] for m in meta.values())
+    if not n or not want:
+        return print("brain-ask: nothing to search for")
+    avg = sum(m[4] for m in meta.values()) / n
+    at = {}                                          # word -> {(file, passage): 2 x count + heading}
+    for w in {x for w in want for x in {w, *twin[w]}}:
+        hits = at[w] = {}
+        for fid, data in db.execute("select file, at from post where word = ?", (w,)):
+            if fid in meta:
+                a = blob(data)
+                hits.update(((fid, a[i]), a[i + 1]) for i in range(0, len(a), 2))
+    idf = {}
+    for w in want:
+        named = {fid for fid, m in meta.items() if w in m[1]}
+        df = sum(meta[fid][3] for fid in named) + len(
+            {k for k in at[w] if k[0] not in named} | {k for x in twin[w] for k, v in at[x].items() if v > 1 and k[0] not in named})
+        idf[w] = math.log(1 + (n - df + .5) / (df + .5))
+    sizes, lines, ranked = {}, {}, []
+    for fid, i in set().union(*at.values()):
+        rel, name, status, *_ = meta[fid]
+        if fid not in sizes:
+            sizes[fid], lines[fid] = map(blob, db.execute("select size, line from file where id = ?", (fid,)).fetchone())
+        key, size = (fid, i), sizes[fid][i]
+        score, hit = 0.0, 0
+        for w in want:
+            v = at[w].get(key, 0)
+            tf = (v >> 1) + .7 * max((at[x].get(key, 0) >> 1 for x in twin[w]), default=0)
+            s = tf * 2.2 / (tf + 1.2 * (.4 + .6 * size / avg)) + (.6 if v & 1 else 0) + (.5 if w in name else 0)
+            hit += s > 0
+            score += idf[w] * s
+        score *= (hit / len(want)) ** 1.5
+        if status == "superseded" or rel.rsplit("/", 1)[-1].startswith("_index-history"):
+            score *= .6
+        ranked.append((-score, rel, lines[fid][i], i))
+    db.close()
+    ranked.sort()
+    used, last, shown, per, texts = 0, None, 0, Counter(), {}
+    for score, rel, line, i in ranked:
+        per[rel] += 1
+        if per[rel] > 4 and not project:          # one talkative file must not push the others out
+            continue
+        if rel not in texts:
+            try:
+                text = read_file(brain, rel)
+            except OSError:
+                continue
+            text = sanitize(text)
+            texts[rel] = (frontmatter(text.splitlines())[0], list(passages(text)))
+        fm, found = texts[rel]
+        if i >= len(found):                       # edited in this very moment
+            continue
+        line, head, text = found[i]
+        if shown and (-score < -ranked[0][0] * .3 or used + len(text) > budget):
+            break
+        if rel != last:
+            state = " · ".join(x for x in (fm.get("status"), fm.get("last_done")) if x)
+            print(f"\n{rel}" + (f"  [{state}]" if state else ""))
+            last = rel
+        print(f":{line} " + (f"({head[:70]}) " if head else "") + text)
+        used += len(text) + 20
+        shown += 1
+    if not shown:
+        print("brain-ask: no passage has these words; try others")
+    elif len(ranked) > shown:
+        print(f"\n({shown} passages; more with -c {budget * 2}, whole file only if these are not enough)")
+
+
+def brief(brain, topic, budget):
+    path = brain / "projects" / (topic.removeprefix("projects/").removesuffix(".md") + ".md")
+    if not path.is_file():
+        sys.exit(f"brain-ask: no such topic: {topic}")
+    text = sanitize(path.read_text(encoding="utf-8", errors="replace"))
+    fm, _ = frontmatter(text.splitlines())
+    items = list(passages(text))
+    print(f"{path.relative_to(brain)} [{fm.get('status')} · {fm.get('last_done')} · v{fm.get('version')}] "
+          f"{path.stat().st_size} B in full")
+    dated = [(m.group(), i) for i, (_, h, t) in enumerate(items)
+             if (m := re.search(r"20\d\d-\d\d-\d\d", h + " " + t[:80]))]
+    newest = max(dated)[1] if dated else 0
+    order = list(dict.fromkeys([0, *range(newest, min(newest + 3, len(items))),
+                                *(i for i, x in enumerate(items) if WARN.search(x[2])), *range(1, 4)]))
+    used, pick = 0, []
+    for i in order:
+        if i < len(items) and used + len(items[i][2]) <= budget:
+            pick.append(i)
+            used += len(items[i][2])
+    last = None
+    for i in sorted(pick):
+        line, head, text = items[i]
+        if head != last:
+            print(f"## {head}")
+            last = head
+        print(f":{line} {text}")
+    print(f"Headings: {' | '.join(dict.fromkeys(h[:50] for _, h, _ in items if h))[:600]}")
+
+
+def main():
+    for stream in (sys.stdout, sys.stderr):       # Windows consoles default to a code page without these characters
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("question")
+    ap.add_argument("--brief", action="store_true")
+    ap.add_argument("-b", "--brain")
+    ap.add_argument("-p", "--project")
+    ap.add_argument("-c", "--chars", type=int, default=3000)
+    ap.add_argument("--no-cache", action="store_true")
+    a = ap.parse_args()
+    brain = find_brain(a.brain)
+    brief(brain, a.question, a.chars) if a.brief else ask(brain, a.question, a.project, a.chars, not a.no_cache)
+
+
+if __name__ == "__main__":
+    main()
